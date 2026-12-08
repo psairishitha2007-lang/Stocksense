@@ -122,7 +122,7 @@ export default function BackupRecovery({ applicationData, currencySettings, onRe
         <strong>Keep backup files private</strong>
         <span>{cloudManaged ? 'JSON backups contain the selected business data. Store them securely. They are manual files, separate from your live cloud account.' : 'JSON backups contain business and organisation data. Store them securely. These are manual files—not cloud backups.'} Passwords, authentication secrets, tokens, credentials, and OTP values are not included.</span>
       </div>
-      <p className="backup-includes">Included: inventory, stock movements, sales and production orders, suppliers, purchase orders, recipes, expenses, planner scenarios, activity history, organisation profile, and country/currency/locale settings. Numeric amounts and quantities are preserved as recorded; no currency conversion is applied.</p>
+      <p className="backup-includes">Included: inventory, stock movements, sales and production orders, suppliers, purchase orders, specifications, expenses, planner scenarios, activity history, organisation profile, and country/currency/locale settings. Numeric amounts and quantities are preserved as recorded; no currency conversion is applied.</p>
       <div className="backup-actions">
         <button className="primary-button" type="button" onClick={exportBackup}>Export Backup</button>
         <label className="secondary-button backup-file-button">
@@ -148,7 +148,7 @@ export default function BackupRecovery({ applicationData, currencySettings, onRe
         <ul>
           <li>{preview.summary.products} inventory items across all categories</li>
           <li>{preview.summary.sales} sales orders · {preview.summary.purchases} purchase orders</li>
-          <li>{preview.summary.recipes} recipe records · {preview.summary.scenarios} planner scenarios</li>
+          <li>{preview.summary.recipes} specification records · {preview.summary.scenarios} planner scenarios</li>
           <li>{preview.summary.activities} activity history records across all categories</li>
         </ul>
         <p className="backup-replace-warning">{cloudManaged ? 'Normalized cloud restore is not yet available. Confirming will report that no cloud records were changed.' : 'Confirming replaces all current local workspace and currency settings with this backup. Unsupported or extra data fields are retained in the imported workspace.'}</p>

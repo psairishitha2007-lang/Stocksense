@@ -382,7 +382,7 @@ export function savePurchaseOrderTransaction({
  *
  * Original source: src\businessTransactions.js, lines 293-334.
  *
- * Simple explanation: it checks the order state, finished products, recipes,
+ * Simple explanation: it checks the order state, finished products, specifications,
  * units, requirement quantities, and material shortages. Only then does it
  * mark the order confirmed and return the updated orders.
  *
@@ -393,7 +393,7 @@ export function savePurchaseOrderTransaction({
  * sequence, and each failed condition returns a specific error.
  *
  * Viva explanation: "Production confirmation first validates the products and
- * recipe, then checks available unreserved materials. It confirms only if all
+ * specification, then checks available unreserved materials. It confirms only if all
  * checks pass."
  *
  * Copied source:
@@ -417,13 +417,13 @@ export function confirmProductionOrder({
   }
   const requirements = calculateOrderRequirements(order.lines, recipes, items)
   if (requirements.some((requirement) => !Number.isFinite(requirement.quantity) || requirement.quantity <= 0)) {
-    return { success: false, error: 'The recipe requirements exceed the supported quantity range.' }
+    return { success: false, error: 'The specification requirements exceed the supported quantity range.' }
   }
   const missingRecipe = order.lines.some((line) => !recipes[line.productId]?.length)
   const issues = getRecipeUnitIssues(order.lines, recipes, items)
   if (issues.length) return { success: false, error: `Cannot confirm this order: ${issues.join(' ')}` }
   if (missingRecipe || !requirements.length) {
-    return { success: false, error: 'Cannot confirm this order until every finished product has a saved recipe.' }
+    return { success: false, error: 'Cannot confirm this order until every finished product has a saved specification.' }
   }
   const shortages = getRequirementShortages(requirements, items, reservations)
   if (shortages.length) {
@@ -552,7 +552,7 @@ export function transitionProductionOrder({
             reason: `Production for ${order.id}`,
             idFactory,
             now,
-            notes: 'Reserved recipe materials issued to production.',
+            notes: 'Reserved specification materials issued to production.',
           })]
         }),
         ...Object.entries(productTotals).map(([productId, quantity]) => {

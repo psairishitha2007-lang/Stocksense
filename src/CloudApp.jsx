@@ -94,7 +94,7 @@ function CloudBusinessSetup({ onCreate, error, loading }) {
           {(formError || error) && <p className="form-error-message" role="alert">{formError || error}</p>}
           <div className="form-actions"><button className="primary-button" type="submit" disabled={loading}>{loading ? 'Creating business…' : 'Create empty business'}</button></div>
         </form>
-        <p className="entry-demo-note">No inventory, categories, recipes, customers, suppliers, orders, purchases, expenses, production, or transactions will be preloaded.</p>
+        <p className="entry-demo-note">No inventory, categories, specifications, customers, suppliers, orders, purchases, expenses, production, or transactions will be preloaded.</p>
       </section>
     </main>
   )

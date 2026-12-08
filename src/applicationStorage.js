@@ -315,7 +315,7 @@ export function createApplicationBackup(applicationData, currencySettings, expor
     format: BACKUP_FORMAT,
     backupVersion: BACKUP_VERSION,
     exportedAt,
-    description: 'Kosthagara browser-local data: all category workspaces, inventory, stock movements, production and sales orders and returns, suppliers, customers, purchase orders, recipes, expenses, planner scenarios, activity history, organisation profile, and currency settings. Passwords, authentication secrets, tokens, credentials, and OTP values are excluded.',
+    description: 'Kosthagara browser-local data: all category workspaces, inventory, stock movements, production and sales orders and returns, suppliers, customers, purchase orders, specifications, expenses, planner scenarios, activity history, organisation profile, and currency settings. Passwords, authentication secrets, tokens, credentials, and OTP values are excluded.',
     data: {
       application: removeSensitiveFields({ version: STORAGE_VERSION, ...applicationData }),
       currencySettings: { ...currencySettings },
@@ -349,7 +349,7 @@ export function validateApplicationBackup(backup) {
     && typeof application.workspaceEntered === 'boolean'
     && validateOrganization(application.organization)
   if (!hasValidApplication) {
-    return { valid: false, message: 'Required application or workspace fields are missing, or the backup contains invalid inventory, order, recipe, supplier, expense, or planner data. Existing data was not changed.' }
+    return { valid: false, message: 'Required application or workspace fields are missing, or the backup contains invalid inventory, order, specification, supplier, expense, or planner data. Existing data was not changed.' }
   }
   if (!validateCurrencySettings(currencySettings)) {
     return { valid: false, message: 'The backup has missing or unsupported country, currency, or locale settings. Existing data was not changed.' }

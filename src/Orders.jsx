@@ -97,8 +97,8 @@ function OrderForm({ order, items, recipes, reservations, onSave, onClose }) {
         </div>
         <label className="form-field order-notes-field"><span>Notes (optional)</span><textarea rows="2" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Delivery instructions or order notes" /></label>
         <div className="requirements-preview">
-          <div className="requirements-heading"><strong>Material estimate</strong><span>Calculated from saved recipes; no stock changes yet.</span></div>
-          {hasMissingRecipe && <p className="recipe-warning">One or more finished products need a saved recipe before this order can be confirmed.</p>}
+          <div className="requirements-heading"><strong>Material estimate</strong><span>Calculated from saved specifications; no stock changes yet.</span></div>
+          {hasMissingRecipe && <p className="recipe-warning">One or more finished products need a saved specification before this order can be confirmed.</p>}
           {unitIssues.map((issue) => <p className="recipe-warning" key={issue}>{issue}</p>)}
           {!requirements.length && !hasMissingRecipe && <p className="order-muted">Add products to calculate their material requirements.</p>}
           {requirements.map((requirement) => {
@@ -131,7 +131,7 @@ function RequirementList({ order, items, recipes, reservations }) {
   return (
     <div className="requirements-preview order-detail-requirements">
       <div className="requirements-heading"><strong>Raw material requirements</strong><span>{order.status === 'Cancelled' ? 'Any reservation was released on cancellation' : order.confirmed ? (order.productionRecorded ? 'Materials issued to production' : 'Reserved for this confirmed order') : 'Estimate only · not reserved'}</span></div>
-      {missingRecipe && <p className="recipe-warning">A saved recipe is required for every product before confirmation.</p>}
+      {missingRecipe && <p className="recipe-warning">A saved specification is required for every product before confirmation.</p>}
       {recipeIssues.map((issue) => <p className="recipe-warning" key={issue}>{issue}</p>)}
       {requirements.map((requirement) => {
         const material = items.find((item) => item.id === requirement.materialId)
@@ -190,7 +190,7 @@ function OrderDetails({ order, items, recipes, reservations, onClose, onEdit, on
           {order.status === 'In Progress' && !order.productionRecorded && <button type="button" className="primary-button" onClick={onProduce}>Record production</button>}
           {order.status === 'Ready' && !order.dispatched && <button type="button" className="primary-button" onClick={onComplete}>Complete &amp; dispatch</button>}
         </div>
-        {!canConfirm && !order.confirmed && order.status === 'Pending' && <p className="order-action-help">Confirmation requires valid saved recipes and enough unreserved raw materials.</p>}
+        {!canConfirm && !order.confirmed && order.status === 'Pending' && <p className="order-action-help">Confirmation requires valid saved specifications and enough unreserved raw materials.</p>}
       </div>
     </Overlay>
   )
@@ -208,7 +208,7 @@ function ProductionForm({ order, items, onSave, onClose }) {
   async function submit(event) {
     event.preventDefault()
     if (!actualUsage.length) {
-      setError('This order has no saved material requirements. Add recipes before production.')
+      setError('This order has no saved material requirements. Add specifications before production.')
       return
     }
     if (actualUsage.some((usage) => usage.quantity === '' || !Number.isFinite(Number(usage.quantity)) || Number(usage.quantity) < 0)) {
@@ -351,7 +351,7 @@ function RecipeEditor({ product, items, initialRecipe, onSave, onClose }) {
   function addComponent() {
     const material = rawMaterials.find((candidate) => !components.some((component) => component.materialId === candidate.id))
     if (!material) {
-      setError('Every available recipe material or supply is already in this recipe.')
+      setError('All available materials and supplies are already included in this specification.')
       return
     }
     const unit = RECIPE_UNITS.includes(material.unit) ? material.unit : 'pieces'
@@ -371,20 +371,20 @@ function RecipeEditor({ product, items, initialRecipe, onSave, onClose }) {
     }
     const uniqueMaterials = new Set(components.map((component) => component.materialId))
     if (uniqueMaterials.size !== components.length) {
-      setError('A raw material can only appear once in a recipe.')
+      setError('A raw material can only appear once in a specification.')
       return
     }
     for (const component of components) {
       const material = rawMaterials.find((candidate) => candidate.id === component.materialId)
       if (convertQuantity(1, component.unit, material.unit) === null) {
-        setError(`${material.name} is stocked in ${material.unit}; choose a compatible recipe unit.`)
+        setError(`${material.name} is stocked in ${material.unit}; choose a compatible specification unit.`)
         return
       }
     }
     setIsSaving(true)
     try {
       const saved = await onSave(components.map((component) => ({ ...component, quantity: Number(component.quantity) })))
-      if (saved === false) setError('The recipe could not be saved.')
+      if (saved === false) setError('The specification could not be saved.')
     } catch (saveError) {
       setError(saveError.message)
     } finally {
@@ -393,7 +393,7 @@ function RecipeEditor({ product, items, initialRecipe, onSave, onClose }) {
   }
 
   return (
-    <Overlay title={`Recipe · ${product.name}`} onClose={onClose}>
+    <Overlay title={`Specification · ${product.name}`} onClose={onClose}>
       <form className="management-form" onSubmit={submit} noValidate>
         <p className="recipe-intro">Enter the quantity of each material or packaging supply needed to make one {product.unit === 'pieces' ? 'unit' : product.unit} of this finished product.</p>
         <div className="recipe-editor-list">
@@ -410,14 +410,14 @@ function RecipeEditor({ product, items, initialRecipe, onSave, onClose }) {
               }}><option value="">Choose material</option>{rawMaterials.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name} · {candidate.unit}</option>)}</select></label>
               <label className="form-field"><span>Qty per unit *</span><input type="number" min="0" step="any" value={component.quantity} onChange={(event) => patchComponent(index, 'quantity', event.target.value)} /></label>
               <label className="form-field"><span>Unit *</span><select value={component.unit} onChange={(event) => patchComponent(index, 'unit', event.target.value)}>{validUnits.map((unit) => <option key={unit}>{unit}</option>)}</select></label>
-              <button type="button" className="remove-line-button" onClick={() => setComponents((current) => current.filter((_, componentIndex) => componentIndex !== index))} aria-label={`Remove ${material?.name ?? 'material'} from recipe`}>×</button>
+              <button type="button" className="remove-line-button" onClick={() => setComponents((current) => current.filter((_, componentIndex) => componentIndex !== index))} aria-label={`Remove ${material?.name ?? 'material'} from specification`}>×</button>
             </div>
           })}
         </div>
         <button type="button" className="secondary-button add-component-button" onClick={addComponent}>＋ Add material / supply</button>
         {error && <p className="form-error-message" role="alert">{error}</p>}
-        <div className="form-demo-note">Recipe edits affect new order estimates and What If? simulations. Confirmed orders keep their saved material requirements.</div>
-        <div className="form-actions"><button className="secondary-button" type="button" onClick={onClose} disabled={isSaving}>Cancel</button><button className="primary-button" type="submit" disabled={isSaving}>{isSaving ? 'Saving…' : 'Save recipe'}</button></div>
+        <div className="form-demo-note">Specification edits affect new order estimates and What If? simulations. Confirmed orders keep their saved material requirements.</div>
+        <div className="form-actions"><button className="secondary-button" type="button" onClick={onClose} disabled={isSaving}>Cancel</button><button className="primary-button" type="submit" disabled={isSaving}>{isSaving ? 'Saving…' : 'Save specification'}</button></div>
       </form>
     </Overlay>
   )
@@ -430,23 +430,23 @@ export function RecipesPage({ items, recipes, onSave, onDelete }) {
   return (
     <section className="page-content management-page recipes-page">
       <div className="page-title-row">
-        <div><div className="eyebrow">PRODUCTION PLANNING</div><h1>Recipes &amp; materials</h1><p className="welcome-subtitle">Define the ingredients needed for one unit of each finished product.</p></div>
+        <div><div className="eyebrow">PRODUCTION PLANNING</div><h1>Specifications &amp; materials</h1><p className="welcome-subtitle">Define the ingredients needed for one unit of each finished product.</p></div>
       </div>
-      <div className="demo-banner"><span>LOCAL DATA</span> Recipes are saved in this browser when available. Mass and volume convert within their own families; other units must match exactly.</div>
+      <div className="demo-banner"><span>LOCAL DATA</span> Specifications are saved in this browser when available. Mass and volume convert within their own families; other units must match exactly.</div>
       <div className="recipe-cards">
         {products.map((product) => {
           const components = recipes[product.id] ?? []
           return <article className="panel recipe-card" key={product.id}>
-            <div className="recipe-card-head"><span className={`item-thumb ${product.tone}`}>{product.initials}</span><div><h2>{product.name}</h2><p>{product.sku} · {product.category}</p></div>{components.length > 0 && <button type="button" className="row-action danger-button" onClick={() => { if (window.confirm(`Delete the recipe for ${product.name}? Existing confirmed orders will keep their saved requirements.`)) onDelete(product.id) }}>Delete recipe</button>}<button type="button" className="secondary-button" onClick={() => setEditing(product)}>{components.length ? 'Edit recipe' : 'Add recipe'}</button></div>
+            <div className="recipe-card-head"><span className={`item-thumb ${product.tone}`}>{product.initials}</span><div><h2>{product.name}</h2><p>{product.sku} · {product.category}</p></div>{components.length > 0 && <button type="button" className="row-action danger-button" onClick={() => { if (window.confirm(`Delete the specification for ${product.name}? Existing confirmed orders will keep their saved requirements.`)) onDelete(product.id) }}>Delete specification</button>}<button type="button" className="secondary-button" onClick={() => setEditing(product)}>{components.length ? 'Edit specification' : 'Add specification'}</button></div>
             <div className="recipe-card-body">
               {components.length ? components.map((component) => {
                 const material = items.find((item) => item.id === component.materialId)
                 return <div className="recipe-component-row" key={component.id}><span>{material?.name ?? 'Missing raw material'}</span><strong>{formatNumber(component.quantity, { maximumFractionDigits: 3 })} {component.unit}</strong><small>per {product.unit === 'pieces' ? 'unit' : product.unit}</small></div>
-              }) : <p className="order-muted">No recipe saved yet. Orders using this product cannot be confirmed.</p>}
+              }) : <p className="order-muted">No specification saved yet. Orders using this product cannot be confirmed.</p>}
             </div>
           </article>
         })}
-        {!products.length && <article className="panel empty-recipe-card">Add a finished product on the Items page to define a recipe.</article>}
+        {!products.length && <article className="panel empty-recipe-card">Add a finished product on the Items page to define a specification.</article>}
       </div>
       {editing && <RecipeEditor product={editing} items={items} initialRecipe={recipes[editing.id]} onClose={() => setEditing(null)} onSave={async (components) => { const saved = await onSave(editing.id, components); if (saved !== false) setEditing(null); return saved }} />}
     </section>

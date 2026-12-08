@@ -53,7 +53,7 @@ const navigation = [
   { label: 'Inventory', icon: 'inventory' },
   { label: 'Sales orders', icon: 'orders' },
   { label: 'Production orders', icon: 'orders' },
-  { label: 'Recipes', icon: 'recipes' },
+  { label: 'Specifications', icon: 'recipes' },
   { label: 'Purchases', icon: 'purchases' },
   { label: 'Reports', icon: 'reports' },
   { label: 'Business settings', icon: 'settings' },
@@ -235,7 +235,7 @@ function HelpCenterPage({ onNavigate }) {
     ['Items', 'items', 'Build a complete catalog for materials and finished products.'],
     ['Inventory', 'inventory', 'Record opening stock, purchases, adjustments, and usage.'],
     ['Sales orders', 'orders', 'Track customers, order lines, statuses, and completed revenue.'],
-    ['Recipes', 'recipes', 'Link ingredients to finished products and calculate expected usage.'],
+    ['Specifications', 'recipes', 'Link ingredients to finished products and calculate expected usage.'],
     ['Business settings', 'settings', 'Change the business category, region, currency, and language.'],
   ]
 
@@ -668,7 +668,7 @@ function AppContent({
       const usedByCommerce = salesOrders.some((order) => order.lines.some((line) => line.itemId === oldItem.id))
         || purchaseOrders.some((order) => order.lines.some((line) => line.itemId === oldItem.id))
       if (usedByRecipe || usedByOrder || usedByCommerce) {
-        setNotice('This item type is used by a saved recipe or order and cannot be changed.')
+        setNotice('This item type is used by a saved specification or order and cannot be changed.')
         return
       }
     }
@@ -687,7 +687,7 @@ function AppContent({
       const usedByOrder = orders.some((order) => order.lines.some((line) => line.productId === oldItem.id)
         || order.confirmed && (order.requirements ?? []).some((requirement) => requirement.materialId === oldItem.id))
       if (usedByRecipe || usedByOrder) {
-        setNotice('This unit is used by a saved recipe or confirmed order and cannot be changed.')
+        setNotice('This unit is used by a saved specification or confirmed order and cannot be changed.')
         return
       }
     }
@@ -790,7 +790,7 @@ function AppContent({
       const usedByCommerce = salesOrders.some((order) => order.lines.some((line) => line.itemId === item.id))
         || purchaseOrders.some((order) => order.lines.some((line) => line.itemId === item.id))
       if (usedByRecipe || usedByOrder || usedByCommerce) {
-        setNotice(`${item.name} is referenced by a saved recipe or order and cannot be deleted.`)
+        setNotice(`${item.name} is referenced by a saved specification or order and cannot be deleted.`)
         return
       }
       if (normalizedMode) {
@@ -1614,24 +1614,24 @@ function AppContent({
         await activeRepository.recipes.save({ productItemId: productId, components })
         await reloadNormalizedData()
       } catch (error) {
-        setNotice(`Could not save recipe: ${error.message}`)
+        setNotice(`Could not save specification: ${error.message}`)
         return false
       }
-      setNotice('Recipe saved. New order estimates and simulations use the updated material requirements.')
+      setNotice('Specification saved. New order estimates and simulations use the updated material requirements.')
       recordActivity({
         category: 'recipes',
         action: wasExisting ? 'recipe-edited' : 'recipe-created',
-        description: `${wasExisting ? 'Updated' : 'Created'} recipe for ${productName}`,
+        description: `${wasExisting ? 'Updated' : 'Created'} specification for ${productName}`,
         itemName: productName,
       })
       return true
     }
     setRecipes((current) => ({ ...current, [productId]: components }))
-    setNotice('Recipe saved. New order estimates and simulations use the updated material requirements.')
+    setNotice('Specification saved. New order estimates and simulations use the updated material requirements.')
     recordActivity({
       category: 'recipes',
       action: wasExisting ? 'recipe-edited' : 'recipe-created',
-      description: `${wasExisting ? 'Updated' : 'Created'} recipe for ${productName}`,
+      description: `${wasExisting ? 'Updated' : 'Created'} specification for ${productName}`,
       itemName: productName,
     })
   }
@@ -1644,14 +1644,14 @@ function AppContent({
         await activeRepository.recipes.delete(productId)
         await reloadNormalizedData()
       } catch (error) {
-        setNotice(`Could not delete recipe: ${error.message}`)
+        setNotice(`Could not delete specification: ${error.message}`)
         return
       }
-      setNotice(`Recipe for ${productName} deleted. Existing confirmed orders keep their saved material requirements.`)
+      setNotice(`Specification for ${productName} deleted. Existing confirmed orders keep their saved material requirements.`)
       recordActivity({
         category: 'recipes',
         action: 'recipe-deleted',
-        description: `Deleted recipe for ${productName}`,
+        description: `Deleted specification for ${productName}`,
         itemName: productName,
       })
       return
@@ -1661,16 +1661,16 @@ function AppContent({
       delete next[productId]
       return next
     })
-    setNotice(`Recipe for ${productName} deleted. Existing confirmed orders keep their saved material requirements.`)
+    setNotice(`Specification for ${productName} deleted. Existing confirmed orders keep their saved material requirements.`)
     recordActivity({
       category: 'recipes',
       action: 'recipe-deleted',
-      description: `Deleted recipe for ${productName}`,
+      description: `Deleted specification for ${productName}`,
       itemName: productName,
     })
   }
 
-  const showDashboard = !['Items', 'Inventory', 'Activity History', 'Business Insights', 'Sales orders', 'Production orders', 'Purchases', 'Reports', 'Recipes', 'What If? Simulator', 'Part-Time Business Planner', 'Business settings', 'Help center'].includes(activePage)
+  const showDashboard = !['Items', 'Inventory', 'Activity History', 'Business Insights', 'Sales orders', 'Production orders', 'Purchases', 'Reports', 'Specifications', 'What If? Simulator', 'Part-Time Business Planner', 'Business settings', 'Help center'].includes(activePage)
 
   if (entryFlowOpen) {
     return <>
@@ -1746,7 +1746,7 @@ function AppContent({
         {activePage === 'Production orders' && <Suspense fallback={<div className="page-content"><p>Loading production orders…</p></div>}><OrdersPage key={businessCategory} orders={orders} items={items} recipes={recipes} reservations={reservations} onCreate={createOrder} onUpdate={updateOrder} onConfirm={confirmOrder} onCancel={(order) => changeOrderStatus(order, 'cancel')} onStart={(order) => changeOrderStatus(order, 'start')} onProduce={(order, actualUsage) => changeOrderStatus(order, 'produce', actualUsage)} onComplete={(order) => changeOrderStatus(order, 'complete')} businessCategory={businessCategory} /></Suspense>}
         {activePage === 'Purchases' && <PurchasesPage key={businessCategory} suppliers={suppliers} orders={purchaseOrders} items={items} currency={currency} onSaveSupplier={saveSupplier} onDeleteSupplier={deleteSupplier} onSaveOrder={savePurchaseOrder} onDeleteOrder={deletePurchaseOrder} cloudSession={Boolean(cloudSession)} />}
         {activePage === 'Reports' && <ReportsPage key={businessCategory} items={items} orders={salesOrders} purchaseOrders={purchaseOrders} transactions={transactions} expenses={expenses} onAddExpense={saveExpense} onDeleteExpense={deleteExpense} cloudSession={Boolean(cloudSession)} />}
-        {activePage === 'Recipes' && <Suspense fallback={<div className="page-content"><p>Loading recipes…</p></div>}><RecipesPage key={businessCategory} items={items} recipes={recipes} onSave={saveRecipe} onDelete={deleteRecipe} /></Suspense>}
+        {activePage === 'Specifications' && <Suspense fallback={<div className="page-content"><p>Loading specifications…</p></div>}><RecipesPage key={businessCategory} items={items} recipes={recipes} onSave={saveRecipe} onDelete={deleteRecipe} /></Suspense>}
         {activePage === 'What If? Simulator' && <SimulatorPage key={businessCategory} items={items} recipes={recipes} reservations={reservations} businessCategory={businessCategory} />}
         {activePage === 'Part-Time Business Planner' && <PlannerPage key={businessCategory} category={businessCategory} currency={currency} workspaces={workspaces} scenarios={plannerScenarios} onScenariosChange={updatePlannerScenarios} />}
         {activePage === 'Help center' && <HelpCenterPage onNavigate={setActivePage} />}

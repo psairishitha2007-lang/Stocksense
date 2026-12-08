@@ -69,7 +69,7 @@ function Welcome({ onSignUp, onSignIn, onContinue }) {
         <div className="welcome-copy">
           <span className="entry-eyebrow">A LITTLE MORE ORDER, A LOT MORE GROWTH</span>
           <h1>Make room for<br /><em>your next big thing.</em></h1>
-          <p>Kosthagara helps small and home-based businesses keep inventory, orders, recipes, and purchasing in one thoughtful workspace.</p>
+          <p>Kosthagara helps small and home-based businesses keep inventory, orders, specifications, and purchasing in one thoughtful workspace.</p>
           <div className="welcome-actions">
             <button className="primary-button" type="button" onClick={onSignUp}>Create a account</button>
             <button className="secondary-button" type="button" onClick={onSignIn}>Sign in</button>

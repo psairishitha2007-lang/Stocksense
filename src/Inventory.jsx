@@ -782,7 +782,7 @@ export function SimulatorPage({ items, recipes, reservations = {}, businessCateg
         </aside>
       </div>
       <article className="panel management-panel simulator-recipe-panel">
-        <div className="management-toolbar"><div><h2>What if you receive this order?</h2><p>Estimate recipe materials and shortages without changing stock or creating an order.</p></div></div>
+        <div className="management-toolbar"><div><h2>What if you receive this order?</h2><p>Estimate specification materials and shortages without changing stock or creating an order.</p></div></div>
         <div className="scenario-form simulator-order-form">
           <Field label="Finished product">
             <select value={productId} onChange={(event) => setProductId(event.target.value)}>
@@ -795,7 +795,7 @@ export function SimulatorPage({ items, recipes, reservations = {}, businessCateg
         </div>
         <div className="simulator-material-result">
           {!selectedProduct && <p className="order-muted">Add a finished product to use this simulator.</p>}
-          {selectedProduct && !hasRecipe && <p className="recipe-warning">No recipe is saved for {selectedProduct.name}; add one in Recipes to calculate material needs.</p>}
+          {selectedProduct && !hasRecipe && <p className="recipe-warning">No specification is saved for {selectedProduct.name}; add one in Specifications to calculate material needs.</p>}
           {unitIssues.map((issue) => <p className="recipe-warning" key={issue}>{issue}</p>)}
           {productRequirements.map((requirement) => {
             const stock = items.find((candidate) => candidate.id === requirement.materialId)

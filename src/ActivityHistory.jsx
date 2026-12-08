@@ -13,7 +13,7 @@ const CATEGORY_LABELS = {
   sales: 'Sales',
   purchases: 'Purchases',
   production: 'Production',
-  recipes: 'Recipes',
+  recipes: 'Specifications',
   planner: 'Planner',
   settings: 'Settings',
   backup: 'Backup & recovery',
@@ -119,7 +119,7 @@ export default function ActivityHistory({ records = [], cloudSession = false }) 
         </div>
         {downloadError && <p className="form-error-message" role="alert">{downloadError}</p>}
         {!records.length ? (
-          <div className="activity-empty"><strong>No activity yet</strong><span>Successful changes to inventory, orders, recipes, settings, and backups will appear here.</span></div>
+          <div className="activity-empty"><strong>No activity yet</strong><span>Successful changes to inventory, orders, specifications, settings, and backups will appear here.</span></div>
         ) : !filteredRecords.length ? (
           <div className="activity-empty"><strong>No matching activity</strong><span>Try a different search or date range, or reset the filters.</span></div>
         ) : (

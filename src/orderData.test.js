@@ -45,7 +45,7 @@ test('production requirements report invalid recipe quantities and incompatible 
   const issues = getRecipeUnitIssues(lines, recipes, [product, material])
 
   assert.ok(issues.some((issue) => /quantity or unit.*invalid/.test(issue)))
-  assert.ok(issues.some((issue) => /stocked in kg.*recipe uses pieces/.test(issue)))
+  assert.ok(issues.some((issue) => /stocked in kg.*specification uses pieces/.test(issue)))
 })
 
 test('valid recipe units continue to convert into the inventory unit', () => {

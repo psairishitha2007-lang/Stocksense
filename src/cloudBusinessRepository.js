@@ -530,12 +530,12 @@ export function createBusinessDataRepository(client, businessContext) {
         return recipes.map((recipe) => ({ ...recipe, components: grouped.get(recipe.product_item_id) ?? [] }))
       },
       save: ({ productItemId, components }) => scopedRpc('save_my_business_recipe', {
-        p_product_item_id: requireId(productItemId, 'Recipe product ID'),
-        p_components: requireArray(components, 'Recipe components'),
-      }, 'Could not save recipe'),
+        p_product_item_id: requireId(productItemId, 'Specification product ID'),
+        p_components: requireArray(components, 'Specification components'),
+      }, 'Could not save specification'),
       delete: (productItemId) => scopedRpc('delete_my_business_recipe', {
-        p_product_item_id: requireId(productItemId, 'Recipe product ID'),
-      }, 'Could not delete recipe'),
+        p_product_item_id: requireId(productItemId, 'Specification product ID'),
+      }, 'Could not delete specification'),
     },
     expenses: {
       list: () => listTable('expenses', { orderBy: 'expense_date' }),

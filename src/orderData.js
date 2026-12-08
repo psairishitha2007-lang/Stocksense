@@ -34,21 +34,21 @@ export function getRecipeUnitIssues(lines, recipes, items) {
     }
     const components = recipes[product.id]
     if (components !== undefined && !Array.isArray(components)) {
-      issues.push(`The recipe for ${product.name} is invalid.`)
+      issues.push(`The specification for ${product.name} is invalid.`)
       continue
     }
     for (const component of components ?? []) {
       if (!component || typeof component !== 'object') {
-        issues.push(`The recipe for ${product.name} contains an invalid material entry.`)
+        issues.push(`The specification for ${product.name} contains an invalid material entry.`)
         continue
       }
       const material = itemsById.get(component.materialId)
       if (!material) {
-        issues.push(`A material in the recipe for ${product.name} no longer exists in inventory.`)
+        issues.push(`A material in the specification for ${product.name} no longer exists in inventory.`)
         continue
       }
       if (!isRecipeMaterial(material)) {
-        issues.push(`${material.name} in the recipe for ${product.name} is not a raw material or packaging supply.`)
+        issues.push(`${material.name} in the specification for ${product.name} is not a raw material or packaging supply.`)
         continue
       }
       if (!UNITS.includes(material.unit)) {
@@ -57,11 +57,11 @@ export function getRecipeUnitIssues(lines, recipes, items) {
       }
       if (!Number.isFinite(component.quantity) || component.quantity <= 0
         || !RECIPE_UNITS.includes(component.unit)) {
-        issues.push(`The recipe quantity or unit for ${material.name} is invalid.`)
+        issues.push(`The specification quantity or unit for ${material.name} is invalid.`)
         continue
       }
       if (convertQuantity(1, component.unit, material.unit) === null) {
-        issues.push(`${material.name} is stocked in ${material.unit}, but its recipe uses ${component.unit}. Use the same unit or a compatible mass/volume unit.`)
+        issues.push(`${material.name} is stocked in ${material.unit}, but its specification uses ${component.unit}. Use the same unit or a compatible mass/volume unit.`)
       }
     }
   }

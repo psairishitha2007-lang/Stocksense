@@ -66,12 +66,12 @@ export function getInventoryValue(items) {
 */
 
 /*
- * EXAMPLE 3 — Derive raw-material requirements from recipes.
+ * EXAMPLE 3 — Derive raw-material requirements from specifications.
  *
  * Original source: src\orderData.js, lines 71-95.
  *
  * Simple explanation: the function looks up finished products and materials,
- * converts recipe quantities into each material's stock unit, and accumulates
+ * converts specification quantities into each material's stock unit, and accumulates
  * the amount needed for the order.
  *
  * Dependencies: convertQuantity, isFinishedProduct, and isRecipeMaterial are
@@ -80,7 +80,7 @@ export function getInventoryValue(items) {
  * Why it is functional: this is a calculation that returns a new array of
  * requirements. It does not update inventory stock.
  *
- * Viva explanation: "This function transforms order lines and recipes into a
+ * Viva explanation: "This function transforms order lines and specifications into a
  * list of material quantities needed, while leaving stock changes to a
  * separate transaction."
  *
