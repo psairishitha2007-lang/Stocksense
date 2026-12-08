@@ -33,7 +33,7 @@ export function CategoryLogo({ category, className = '' }) {
   )
 }
 
-export function CategoryBranding({ category, compact = false }) {
+export function CategoryBranding({ category, compact = false, title, subtitle }) {
   const selected = typeof category === 'string'
     ? BUSINESS_CATEGORIES.find((entry) => entry.id === category)
     : category
@@ -43,10 +43,10 @@ export function CategoryBranding({ category, compact = false }) {
   return (
     <div className={`category-branding ${selected.accent}${compact ? ' compact' : ''}`}>
       <div className="category-branding-copy">
-        <CategoryLogo category={selected} />
+        {!title && <CategoryLogo category={selected} />}
         <div>
-          <strong>{selected.name}</strong>
-          <span>{selected.subtitle}</span>
+          <strong>{title || selected.name}</strong>
+          <span>{subtitle || selected.subtitle}</span>
         </div>
       </div>
       <CategoryIllustration category={selected} />

@@ -53,6 +53,11 @@ function ItemForm({ item, items, businessCategory, onSave, onClose }) {
     sellingPrice: item?.sellingPrice == null ? '' : String(item.sellingPrice),
     reorderLevel: String(item?.reorderLevel ?? ''),
     supplier: item?.supplier ?? '',
+    location: item?.location ?? 'Main store',
+    batchNumber: item?.batchNumber ?? '',
+    serialNumber: item?.serialNumber ?? '',
+    hsnSacCode: item?.hsnSacCode ?? '',
+    gstRate: item?.gstRate == null ? '' : String(item.gstRate),
     ingredients: item?.metadata?.ingredients ?? '',
     productionDate: item?.metadata?.productionDate ?? '',
     expiryDate: item?.metadata?.expiryDate ?? '',
@@ -63,6 +68,7 @@ function ItemForm({ item, items, businessCategory, onSave, onClose }) {
     details: item?.metadata?.details ?? '',
   }))
   const [errors, setErrors] = useState({})
+  const [isSaving, setIsSaving] = useState(false)
 
   function change(event) {
     const { name, value } = event.target
@@ -72,7 +78,7 @@ function ItemForm({ item, items, businessCategory, onSave, onClose }) {
     setErrors((current) => ({ ...current, [name]: '' }))
   }
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault()
     const nextErrors = {}
     if (!values.name.trim()) nextErrors.name = 'Enter a product name.'
@@ -98,10 +104,18 @@ function ItemForm({ item, items, businessCategory, onSave, onClose }) {
     if (values.sellingPrice !== '' && (!Number.isFinite(Number(values.sellingPrice)) || Number(values.sellingPrice) < 0)) {
       nextErrors.sellingPrice = 'Enter a valid selling price of zero or more.'
     }
+    if (values.hsnSacCode.trim() && !/^\d{4,8}$/.test(values.hsnSacCode.trim())) {
+      nextErrors.hsnSacCode = 'Enter a 4 to 8 digit HSN or SAC code.'
+    }
+    if (values.gstRate !== '' && (!Number.isFinite(Number(values.gstRate)) || Number(values.gstRate) < 0 || Number(values.gstRate) > 100)) {
+      nextErrors.gstRate = 'Enter a GST rate from 0 to 100.'
+    }
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length) return
 
-    onSave({
+    setIsSaving(true)
+    try {
+      const saved = await onSave({
       ...item,
       id: item?.id ?? `item-${crypto.randomUUID()}`,
       name: values.name.trim(),
@@ -116,6 +130,11 @@ function ItemForm({ item, items, businessCategory, onSave, onClose }) {
       currencyCode: costCurrencyCode,
       reorderLevel: Number(values.reorderLevel),
       supplier: values.supplier.trim(),
+      location: values.location.trim(),
+      batchNumber: values.batchNumber.trim(),
+      serialNumber: values.serialNumber.trim(),
+      hsnSacCode: values.hsnSacCode.trim(),
+      gstRate: values.gstRate === '' ? undefined : Number(values.gstRate),
       metadata: {
         ...(showFoodFields ? {
           ingredients: values.ingredients.trim(),
@@ -128,8 +147,15 @@ function ItemForm({ item, items, businessCategory, onSave, onClose }) {
         ...(showFlexibleDetails ? { details: values.details.trim() } : {}),
       },
       initials: item?.initials ?? (values.type === 'Raw Material' ? '📦' : '🧁'),
-      tone: item?.tone ?? 'wheat',
-    })
+        tone: item?.tone ?? 'wheat',
+      })
+      if (saved === false) setErrors((current) => ({ ...current, submit: 'The item could not be saved.' }))
+      else onClose()
+    } catch (error) {
+      setErrors((current) => ({ ...current, submit: error.message }))
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -181,6 +207,21 @@ function ItemForm({ item, items, businessCategory, onSave, onClose }) {
           <Field label="Supplier (optional)" className="form-field-full">
             <input name="supplier" value={values.supplier} onChange={change} placeholder="e.g. Mill & Grain Co." />
           </Field>
+          <Field label="Stock location">
+            <input name="location" value={values.location} onChange={change} placeholder="e.g. Main store" />
+          </Field>
+          <Field label="Batch number (optional)">
+            <input name="batchNumber" value={values.batchNumber} onChange={change} placeholder="e.g. BATCH-2026-01" />
+          </Field>
+          <Field label="Serial number (optional)">
+            <input name="serialNumber" value={values.serialNumber} onChange={change} placeholder="e.g. SN-000123" />
+          </Field>
+          <Field label="HSN / SAC code (optional)" error={errors.hsnSacCode}>
+            <input name="hsnSacCode" value={values.hsnSacCode} onChange={change} inputMode="numeric" maxLength="8" placeholder="e.g. 190590" />
+          </Field>
+          <Field label="GST rate % (optional)" error={errors.gstRate}>
+            <input type="number" min="0" max="100" step="0.01" name="gstRate" value={values.gstRate} onChange={change} placeholder="e.g. 5" />
+          </Field>
           {showFoodFields && <>
             <Field label="Ingredients (optional)" className="form-field-full"><textarea name="ingredients" rows="2" value={values.ingredients} onChange={change} placeholder="e.g. flour, butter, cocoa" /></Field>
             <Field label="Production date (optional)"><input type="date" name="productionDate" value={values.productionDate} onChange={change} /></Field>
@@ -198,16 +239,17 @@ function ItemForm({ item, items, businessCategory, onSave, onClose }) {
         </div>
         {item && item.currencyCode && item.currencyCode !== currency && <div className="form-demo-note">This existing amount is recorded as {item.currencyCode}. It is shown as {currency} without conversion; changing the cost value records it in {currency}.</div>}
         <div className="form-demo-note">Unit cost is optional; leave it blank when unknown. Data is saved only in this browser when local storage is available.</div>
+        {errors.submit && <p className="form-error-message" role="alert">{errors.submit}</p>}
         <div className="form-actions">
-          <button className="secondary-button" type="button" onClick={onClose}>Cancel</button>
-          <button className="primary-button" type="submit">{item ? 'Save changes' : 'Add item'}</button>
+          <button className="secondary-button" type="button" onClick={onClose} disabled={isSaving}>Cancel</button>
+          <button className="primary-button" type="submit" disabled={isSaving}>{isSaving ? 'Saving…' : item ? 'Save changes' : 'Add item'}</button>
         </div>
       </form>
     </Modal>
   )
 }
 
-function StockMovementForm({ type, items, reservations, initialItemId, onSave, onClose }) {
+function StockMovementForm({ type, items, reservations, locations = [], initialItemId, onSave, onClose }) {
   const { currency, formatNumber } = useCurrency()
   const [values, setValues] = useState({
     itemId: initialItemId ?? items[0]?.id ?? '',
@@ -216,9 +258,14 @@ function StockMovementForm({ type, items, reservations, initialItemId, onSave, o
     supplier: '',
     cost: '',
     reason: type === 'Stock Out' ? STOCK_OUT_REASONS[0] : '',
+    location: locations.find((location) => location.isDefault)?.name ?? locations[0]?.name ?? 'Main store',
+    batchNumber: '',
+    serialNumber: '',
     notes: '',
   })
   const [errors, setErrors] = useState({})
+  const [isSaving, setIsSaving] = useState(false)
+  const [idempotencyKey] = useState(() => crypto.randomUUID())
   const selectedItem = items.find((item) => item.id === values.itemId)
   const available = selectedItem ? Math.max(0, selectedItem.quantity - (reservations[selectedItem.id] ?? 0)) : 0
 
@@ -228,7 +275,7 @@ function StockMovementForm({ type, items, reservations, initialItemId, onSave, o
     setErrors((current) => ({ ...current, [name]: '' }))
   }
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault()
     const nextErrors = {}
     const quantity = Number(values.quantity)
@@ -244,7 +291,9 @@ function StockMovementForm({ type, items, reservations, initialItemId, onSave, o
     }
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length) return
-    onSave({
+    setIsSaving(true)
+    try {
+      const saved = await onSave({
       item: selectedItem,
       quantity,
       unit: selectedItem.unit,
@@ -253,8 +302,19 @@ function StockMovementForm({ type, items, reservations, initialItemId, onSave, o
       cost: type === 'Stock In' ? Number(values.cost) : selectedItem.costPerUnit,
       currencyCode: currency,
       reason: type === 'Stock In' ? 'Received' : values.reason,
-      notes: values.notes.trim(),
-    })
+      location: values.location.trim(),
+      batchNumber: values.batchNumber.trim(),
+      serialNumber: values.serialNumber.trim(),
+        notes: values.notes.trim(),
+        idempotencyKey,
+      })
+      if (saved === false) setErrors((current) => ({ ...current, submit: 'The stock movement could not be saved.' }))
+      else onClose()
+    } catch (error) {
+      setErrors((current) => ({ ...current, submit: error.message }))
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -275,6 +335,18 @@ function StockMovementForm({ type, items, reservations, initialItemId, onSave, o
           </Field>
           <Field label="Date *" error={errors.date}>
             <input type="date" name="date" value={values.date} onChange={change} />
+          </Field>
+          <Field label="Location *" className="form-field-full">
+            <select name="location" value={values.location} onChange={change}>
+              {locations.map((location) => <option key={location.id} value={location.name}>{location.name}</option>)}
+              {!locations.length && <option value="Main store">Main store</option>}
+            </select>
+          </Field>
+          <Field label="Batch number (optional)">
+            <input name="batchNumber" value={values.batchNumber} onChange={change} placeholder="e.g. BATCH-2026-01" />
+          </Field>
+          <Field label="Serial number (optional)">
+            <input name="serialNumber" value={values.serialNumber} onChange={change} placeholder="e.g. SN-000123" />
           </Field>
           {type === 'Stock In' ? (
             <>
@@ -297,9 +369,10 @@ function StockMovementForm({ type, items, reservations, initialItemId, onSave, o
           </Field>
         </div>
         {selectedItem && <div className="stock-balance-hint">Current balance: <strong>{formatNumber(selectedItem.quantity, { maximumFractionDigits: 2 })} {selectedItem.unit}</strong>{(reservations[selectedItem.id] ?? 0) > 0 && <> · Reserved: <strong>{formatNumber(reservations[selectedItem.id], { maximumFractionDigits: 2 })} {selectedItem.unit}</strong> · Unreserved: <strong>{formatNumber(available, { maximumFractionDigits: 2 })} {selectedItem.unit}</strong></>}</div>}
+        {errors.submit && <p className="form-error-message" role="alert">{errors.submit}</p>}
         <div className="form-actions">
-          <button className="secondary-button" type="button" onClick={onClose}>Cancel</button>
-          <button className="primary-button" type="submit">{type === 'Stock In' ? 'Record stock in' : 'Record stock out'}</button>
+          <button className="secondary-button" type="button" onClick={onClose} disabled={isSaving}>Cancel</button>
+          <button className="primary-button" type="submit" disabled={isSaving}>{isSaving ? 'Saving…' : type === 'Stock In' ? 'Record stock in' : 'Record stock out'}</button>
         </div>
       </form>
     </Modal>
@@ -326,6 +399,11 @@ function ItemDetails({ item, onClose, onEdit, onMovement }) {
           <div><span>Stock status</span><strong className={isLow || isOut ? 'details-low' : 'details-ok'}>{isOut ? 'Out of stock' : isLow ? 'Low stock' : 'In stock'}</strong></div>
           <div><span>Record source</span><strong>{item.dataSource === 'demo' ? 'Starting example' : 'Entered in this browser'}</strong></div>
           <div><span>Supplier</span><strong>{item.supplier || 'Not specified'}</strong></div>
+          <div><span>Stock location</span><strong>{item.location || 'Main store'}</strong></div>
+          <div><span>Batch number</span><strong>{item.batchNumber || 'Not specified'}</strong></div>
+          <div><span>Serial number</span><strong>{item.serialNumber || 'Not specified'}</strong></div>
+          <div><span>HSN / SAC code</span><strong>{item.hsnSacCode || 'Not specified'}</strong></div>
+          <div><span>GST rate</span><strong>{item.gstRate == null ? 'Not specified' : `${item.gstRate}%`}</strong></div>
           {Object.entries(item.metadata ?? {}).filter(([, value]) => value).map(([key, value]) => <div key={key}><span>{({
             ingredients: 'Ingredients',
             productionDate: 'Production date',
@@ -359,7 +437,7 @@ function ItemTable({ items, onAction }) {
     <div className="table-wrap inventory-table-wrap">
       <table className="inventory-table">
         <thead><tr>
-          <th>PRODUCT</th><th>SKU</th><th>BARCODE</th><th>CATEGORY</th><th>TYPE</th><th>AVAILABLE</th><th>COST / UNIT</th><th>SELL PRICE</th><th>REORDER</th><th>STATUS</th><th>ACTIONS</th>
+          <th>PRODUCT</th><th>SKU</th><th>BARCODE</th><th>HSN / SAC</th><th>GST</th><th>BATCH / SERIAL</th><th>LOCATION</th><th>CATEGORY</th><th>TYPE</th><th>AVAILABLE</th><th>COST / UNIT</th><th>SELL PRICE</th><th>REORDER</th><th>STATUS</th><th>ACTIONS</th>
         </tr></thead>
         <tbody>
           {items.map((item) => (
@@ -367,6 +445,10 @@ function ItemTable({ items, onAction }) {
               <td><div className="item-cell"><span className={`item-thumb ${item.tone}`}>{item.initials}</span><span><strong>{item.name}</strong><small>{item.dataSource === 'demo' ? 'Starting example' : 'User-entered'}{item.supplier ? ` · ${item.supplier}` : ''}</small></span></div></td>
               <td><span className="sku-value">{item.sku}</span></td>
               <td><ItemCode value={item.sku} mode="barcode" /></td>
+              <td><span className="sku-value">{item.hsnSacCode || '—'}</span></td>
+              <td>{item.gstRate == null ? '—' : `${item.gstRate}%`}</td>
+              <td><span className="sku-value">{item.batchNumber || item.serialNumber || '—'}</span>{item.batchNumber && item.serialNumber && <small className="table-secondary">{item.serialNumber}</small>}</td>
+              <td>{item.location || 'Main store'}</td>
               <td>{item.category}</td>
               <td><span className={`type-badge ${item.type === 'Finished Product' ? 'finished' : ''}`}>{item.type}</span></td>
               <td><strong>{formatNumber(item.quantity, { maximumFractionDigits: 2 })} {item.unit}</strong></td>
@@ -383,21 +465,21 @@ function ItemTable({ items, onAction }) {
               </td>
             </tr>
           ))}
-          {!items.length && <tr><td className="empty-state" colSpan="10">No items match those search and filter choices.</td></tr>}
+          {!items.length && <tr><td className="empty-state" colSpan="15">No items match those search and filter choices.</td></tr>}
         </tbody>
       </table>
     </div>
   )
 }
 
-export function ItemsPage({ items, search, onSearchChange, onAction, onAdd, businessCategory }) {
+export function ItemsPage({ items, search, onSearchChange, onAction, onAdd, businessCategory, cloudSession = false }) {
   const [typeFilter, setTypeFilter] = useState('All types')
   const [categoryFilter, setCategoryFilter] = useState('All categories')
   const [stockFilter, setStockFilter] = useState('All stock')
   const [sortBy, setSortBy] = useState('name')
   const categories = useMemo(() => [...new Set(items.map((item) => item.category))].sort(), [items])
   const filteredItems = useMemo(() => items.filter((item) => {
-    const matchesSearch = `${item.name} ${item.sku} ${item.category} ${item.type} ${item.supplier}`.toLowerCase().includes(search.toLowerCase())
+    const matchesSearch = `${item.name} ${item.sku} ${item.category} ${item.type} ${item.supplier} ${item.hsnSacCode ?? ''} ${item.gstRate ?? ''}`.toLowerCase().includes(search.toLowerCase())
     const matchesType = typeFilter === 'All types' || item.type === typeFilter
     const matchesCategory = categoryFilter === 'All categories' || item.category === categoryFilter
     const matchesStock = stockFilter === 'All stock'
@@ -439,7 +521,7 @@ export function ItemsPage({ items, search, onSearchChange, onAction, onAdd, busi
         </div>
         <ItemTable items={filteredItems} onAction={onAction} />
         {!items.length && <div className="business-empty-state"><CategoryIllustration category={businessCategory} /><strong>Your inventory is ready to begin</strong><span>Add your first product to start tracking stock.</span></div>}
-        <div className="table-footer">Showing <strong>{filteredItems.length}</strong> of {items.length} items <span>Starting examples and user-entered records</span></div>
+        <div className="table-footer">Showing <strong>{filteredItems.length}</strong> of {items.length} items <span>{cloudSession ? 'Records for the selected business' : 'Starting examples and user-entered records'}</span></div>
       </article>
     </section>
   )
@@ -456,7 +538,7 @@ function TransactionTable({ transactions }) {
             <tr key={transaction.id}>
               <td>{formatDate(new Date(transaction.createdAt ?? `${transaction.date}T00:00:00`), { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</td>
               <td><strong>{transaction.itemName}</strong><small className="table-secondary">{transaction.sku}</small></td>
-              <td><span className={`transaction-badge ${['Stock In', 'Opening stock', 'Production output'].includes(transaction.type) ? 'in' : ['Stock Out', 'Production usage', 'Order dispatch'].includes(transaction.type) ? 'out' : 'adjustment'}`}>{transaction.type}</span></td>
+              <td><span className={`transaction-badge ${['Stock In', 'Opening stock', 'Production output', 'Sales return'].includes(transaction.type) ? 'in' : ['Stock Out', 'Production usage', 'Order dispatch'].includes(transaction.type) ? 'out' : 'adjustment'}`}>{transaction.type}</span></td>
               <td className={['Stock Out', 'Production usage', 'Order dispatch'].includes(transaction.type) ? 'quantity-negative' : 'quantity-positive'}>{['Stock Out', 'Production usage', 'Order dispatch'].includes(transaction.type) ? '−' : '+'}{formatNumber(transaction.quantity, { maximumFractionDigits: 2 })}</td>
               <td>{transaction.reason}{transaction.notes && <small className="table-secondary">{transaction.notes}</small>}</td>
               <td><strong>{formatNumber(transaction.balance, { maximumFractionDigits: 2 })}</strong> {transaction.unit}</td>
@@ -469,9 +551,89 @@ function TransactionTable({ transactions }) {
   )
 }
 
-export function InventoryPage({ items, transactions, reservations = {}, onMovement, businessCategory }) {
+function LocationForm({ locations = [], onSave, onClose }) {
+  const [name, setName] = useState('')
+  const [address, setAddress] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  return <Modal title="Manage locations" description="Create warehouses or stores for stock transfers." onClose={onClose}>
+    <form className="management-form" onSubmit={async (event) => {
+      event.preventDefault()
+      setSaving(true)
+      try {
+        const saved = await onSave({ name, address })
+        if (!saved) setError('Enter a unique location name.')
+        else { setName(''); setAddress(''); setError('') }
+      } catch (saveError) {
+        setError(saveError.message)
+      } finally {
+        setSaving(false)
+      }
+    }}>
+      <div className="form-grid">
+        <Field label="Location name *"><input value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Warehouse 2" /></Field>
+        <Field label="Address (optional)"><input value={address} onChange={(event) => setAddress(event.target.value)} /></Field>
+      </div>
+      {locations.length > 0 && <div className="stock-balance-hint"><strong>Configured locations:</strong> {locations.map((location) => location.name).join(', ')}</div>}
+      {error && <p className="form-error-message" role="alert">{error}</p>}
+      <div className="form-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Close</button><button type="submit" className="primary-button" disabled={saving}>{saving ? 'Saving…' : 'Add location'}</button></div>
+    </form>
+  </Modal>
+}
+
+function StockTransferForm({ items, locations = [], onSave, onClose }) {
+  const { formatNumber } = useCurrency()
+  const [itemId, setItemId] = useState(items[0]?.id ?? '')
+  const [fromName, setFromName] = useState(locations.find((location) => location.isDefault)?.name ?? locations[0]?.name ?? 'Main store')
+  const [toName, setToName] = useState(locations.find((location) => !location.isDefault)?.name ?? locations[0]?.name ?? 'Main store')
+  const [quantity, setQuantity] = useState('')
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
+  const [notes, setNotes] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const item = items.find((candidate) => candidate.id === itemId)
+
+  return <Modal title="Transfer stock" description="Move inventory between configured locations without changing the total balance." onClose={onClose}>
+    <form className="management-form" onSubmit={async (event) => {
+      event.preventDefault()
+      const amount = Number(quantity)
+      if (!item || !Number.isFinite(amount) || amount <= 0) {
+        setError('Choose an item and enter a quantity greater than zero.')
+        return
+      }
+      if (!fromName || !toName || fromName === toName) {
+        setError('Choose two different locations.')
+        return
+      }
+      setSaving(true)
+      try {
+        const saved = await onSave({ itemId, itemName: item.name, sku: item.sku, unit: item.unit, quantity: amount, fromName, toName, date, notes: notes.trim() })
+        if (!saved) setError('The transfer could not be recorded. Check the available quantity at the source location.')
+      } catch (saveError) {
+        setError(saveError.message)
+      } finally {
+        setSaving(false)
+      }
+    }} noValidate>
+      <div className="form-grid">
+        <Field label="Item *" className="form-field-full"><select value={itemId} onChange={(event) => setItemId(event.target.value)}>{items.map((entry) => <option key={entry.id} value={entry.id}>{entry.name} ({formatNumber(entry.quantity, { maximumFractionDigits: 2 })} {entry.unit})</option>)}</select></Field>
+        <Field label="From location *"><select value={fromName} onChange={(event) => setFromName(event.target.value)}>{locations.map((location) => <option key={location.id} value={location.name}>{location.name}</option>)}</select></Field>
+        <Field label="To location *"><select value={toName} onChange={(event) => setToName(event.target.value)}>{locations.map((location) => <option key={location.id} value={location.name}>{location.name}</option>)}</select></Field>
+        <Field label="Quantity *"><input type="number" min="0" step="any" value={quantity} onChange={(event) => setQuantity(event.target.value)} /></Field>
+        <Field label="Transfer date *"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field>
+        <Field label="Notes (optional)" className="form-field-full"><textarea rows="2" value={notes} onChange={(event) => setNotes(event.target.value)} /></Field>
+      </div>
+      {error && <p className="form-error-message" role="alert">{error}</p>}
+      <div className="form-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Cancel</button><button type="submit" className="primary-button" disabled={saving}>{saving ? 'Transferring…' : 'Transfer stock'}</button></div>
+    </form>
+  </Modal>
+}
+
+export function InventoryPage({ items, transactions, reservations = {}, locations = [], stockTransfers = [], onMovement, onTransfer, onSaveLocation, businessCategory, cloudSession = false }) {
   const { formatNumber } = useCurrency()
   const [movementType, setMovementType] = useState('')
+  const [transferOpen, setTransferOpen] = useState(false)
+  const [locationOpen, setLocationOpen] = useState(false)
   const lowItems = items.filter((item) => item.quantity > 0 && item.quantity <= item.reorderLevel)
   const outItems = items.filter((item) => item.quantity <= 0)
   return (
@@ -479,11 +641,13 @@ export function InventoryPage({ items, transactions, reservations = {}, onMoveme
       <div className="page-title-row">
         <div><div className="eyebrow">STOCK CONTROL</div><h1>Inventory</h1><p className="welcome-subtitle">Track stock movements and keep every balance up to date.</p></div>
         <div className="page-button-group">
+          <button type="button" className="secondary-button" onClick={() => setLocationOpen(true)}>Locations</button>
+          <button type="button" className="secondary-button" onClick={() => setTransferOpen(true)}>⇄ Transfer stock</button>
           <button type="button" className="secondary-button" onClick={() => setMovementType('Stock Out')}>− Stock out</button>
           <button type="button" className="primary-button" onClick={() => setMovementType('Stock In')}>＋ Stock in</button>
         </div>
       </div>
-      <div className="demo-banner"><span>LOCAL DATA</span> Every recorded movement updates balances and history saved in this browser when available. This is not a secure database or a cross-device sync.</div>
+      <div className="demo-banner"><span>{cloudSession ? 'BUSINESS DATA' : 'LOCAL DATA'}</span> {cloudSession ? 'Inventory and movements are saved to the selected business in your private account.' : 'Every recorded movement updates balances and history saved in this browser when available. This is not a secure database or a cross-device sync.'}</div>
       <div className="management-stats inventory-summary">
         <div><span>Tracked products</span><strong>{items.length}</strong></div>
         <div><span>Low-stock alerts</span><strong className={lowItems.length ? 'metric-alert' : ''}>{lowItems.length}</strong></div>
@@ -517,9 +681,25 @@ export function InventoryPage({ items, transactions, reservations = {}, onMoveme
         <TransactionTable transactions={transactions} />
         <div className="table-footer"><span>Stock movement history · Browser-local data</span></div>
       </article>
-      {movementType && <StockMovementForm type={movementType} items={items} reservations={reservations} onClose={() => setMovementType('')} onSave={(movement) => {
-        onMovement(movementType, movement)
-        setMovementType('')
+      <article className="panel management-panel history-panel">
+        <div className="management-toolbar"><div><h2>Location transfers</h2><p>Recorded movements between warehouses or stores.</p></div><span className="history-count">{stockTransfers.length} transfers</span></div>
+        <div className="table-wrap inventory-table-wrap"><table><thead><tr><th>DATE</th><th>ITEM</th><th>FROM</th><th>TO</th><th>QUANTITY</th></tr></thead><tbody>
+          {stockTransfers.map((transfer) => <tr key={transfer.id}><td>{transfer.date}</td><td><strong>{transfer.itemName}</strong><small className="table-secondary">{transfer.sku}</small></td><td>{transfer.fromName}</td><td>{transfer.toName}</td><td>{formatNumber(transfer.quantity, { maximumFractionDigits: 2 })} {transfer.unit}</td></tr>)}
+          {!stockTransfers.length && <tr><td className="empty-state" colSpan="5">No location transfers have been recorded.</td></tr>}
+        </tbody></table></div>
+      </article>
+      {locationOpen && <LocationForm locations={locations} onClose={() => setLocationOpen(false)} onSave={onSaveLocation} />}
+      {transferOpen && <StockTransferForm items={items} locations={locations} onClose={() => setTransferOpen(false)} onSave={(transfer) => {
+        return Promise.resolve(onTransfer(transfer)).then((saved) => {
+          if (saved) setTransferOpen(false)
+          return saved
+        })
+      }} />}
+      {movementType && <StockMovementForm type={movementType} items={items} reservations={reservations} locations={locations} onClose={() => setMovementType('')} onSave={(movement) => {
+        return Promise.resolve(onMovement(movementType, movement)).then((saved) => {
+          if (saved !== false) setMovementType('')
+          return saved
+        })
       }} />}
     </section>
   )
@@ -533,8 +713,8 @@ export function ItemDetailsModal({ item, onClose, onEdit, onMovement }) {
   return <ItemDetails item={item} onClose={onClose} onEdit={onEdit} onMovement={onMovement} />
 }
 
-export function StockMovementModal({ type, items, reservations = {}, initialItemId, onSave, onClose }) {
-  return <StockMovementForm type={type} items={items} reservations={reservations} initialItemId={initialItemId} onSave={onSave} onClose={onClose} />
+export function StockMovementModal({ type, items, reservations = {}, locations = [], initialItemId, onSave, onClose }) {
+  return <StockMovementForm type={type} items={items} reservations={reservations} locations={locations} initialItemId={initialItemId} onSave={onSave} onClose={onClose} />
 }
 
 export function SimulatorPage({ items, recipes, reservations = {}, businessCategory }) {

@@ -1,7 +1,6 @@
 import { useState } from 'react'
-import { CategoryIllustration, CategoryLogo } from './CategoryBranding.jsx'
+import { CategoryIllustration } from './CategoryBranding.jsx'
 import { BUSINESS_CATEGORIES, COUNTRIES, CURRENCIES, getSuggestedCurrency, getSuggestedLocale } from './businessData.js'
-import { beginEmailVerification, isDemoVerificationInputValid } from './authProvider.js'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const LANGUAGE_OPTIONS = [
@@ -21,6 +20,11 @@ function findCountry(value) {
     || normalized === country.iso2.toLowerCase()
     || normalized === country.code.toLowerCase()
     || normalized === `${country.name} (${country.iso2})`.toLowerCase())
+}
+
+function getCategoryLabel(category, fallback = 'Business category') {
+  if (category?.id === 'all-businesses') return 'Create Business'
+  return category?.name ?? fallback
 }
 
 function CountryInput({ id, label, value, onChange, error }) {
@@ -159,7 +163,7 @@ function SignUp({ onSubmit, onSignIn, onBack }) {
           <details className="entry-policy"><summary>Read terms and privacy notice</summary><p>This setup does not create a secure account, transmit a verification message, or save your details to a server. Do not enter a password you use elsewhere. Profile details remain only in this browser session.</p></details>
           <label className="entry-consent"><input type="checkbox" checked={values.consent} onChange={(event) => update('consent', event.target.checked)} /><span>I have read and accept the terms and privacy notice. *</span></label>
           {errors.consent && <small className="field-error" role="alert">{errors.consent}</small>}
-          <button className="primary-button entry-submit" type="submit">Continue to verification</button>
+          <button className="primary-button entry-submit" type="submit">Continue to local setup</button>
         </form>
         <p className="entry-footer">Already using Kosthagara? <button type="button" className="entry-inline-button" onClick={onSignIn}>Sign in</button></p>
       </section>
@@ -168,7 +172,7 @@ function SignUp({ onSubmit, onSignIn, onBack }) {
   )
 }
 
-function SignIn({ onBack, onContinue, onSignUp }) {
+function SignIn({ onBack, onContinue, onSignUp, supabaseConfigError }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [message, setMessage] = useState('')
@@ -179,7 +183,7 @@ function SignIn({ onBack, onContinue, onSignUp }) {
       return
     }
     setPassword('')
-    setMessage('There is no authentication provider connected, so no sign-in was performed.')
+    setMessage('Supabase is not connected, so no sign-in was performed.')
   }
   return (
     <main className="entry-page form-entry">
@@ -188,9 +192,12 @@ function SignIn({ onBack, onContinue, onSignUp }) {
         <div className="entry-card-heading">
           <span className="entry-eyebrow">WELCOME BACK</span>
           <h1>Sign in</h1>
-          <p>Account sign-in is not connected in local setup.</p>
+          <p>Account sign-in requires a configured Supabase connection.</p>
         </div>
-        <div className="entry-security-note" role="note"><strong>No authentication provider</strong><span>Submitting credentials does not authenticate you. Password input is cleared and never stored.</span></div>
+        <div className="entry-security-note" role={supabaseConfigError ? 'alert' : 'note'}>
+          <strong>Supabase authentication is unavailable</strong>
+          <span>{supabaseConfigError || 'This screen is local-only. Submitting credentials does not authenticate you. Password input is cleared and never stored.'}</span>
+        </div>
         <form className="management-form entry-form" onSubmit={submit} noValidate>
           <label className="form-field"><span>Email address</span><input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
           <label className="form-field"><span>Password</span><input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
@@ -205,50 +212,11 @@ function SignIn({ onBack, onContinue, onSignUp }) {
   )
 }
 
-function Verification({ email, onBack, onContinue }) {
-  const [code, setCode] = useState('')
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState(beginEmailVerification().message)
-
-  function resend() {
-    setNotice(beginEmailVerification().message)
-  }
-  function submit(event) {
-    event.preventDefault()
-    if (!isDemoVerificationInputValid(code)) {
-      setError('Enter six digits to continue.')
-      return
-    }
-    setError('')
-    onContinue()
-  }
-  return (
-    <main className="entry-page form-entry">
-      <EntryHeader onHome={onBack} />
-      <section className="entry-card sign-in-card">
-        <div className="verification-mark" aria-hidden="true">✉</div>
-        <div className="entry-card-heading">
-          <span className="entry-eyebrow">VERIFICATION STEP</span>
-          <h1>Verification screen</h1>
-          <p>We have not sent a code to <strong>{email}</strong>. No email or SMS provider is configured.</p>
-        </div>
-        <div className="entry-security-note" role="note"><strong>Not real verification</strong><span>This screen checks only that six digits were entered. It does not verify your identity or a one-time password.</span></div>
-        <form className="management-form entry-form" onSubmit={submit} noValidate>
-          <label className="form-field"><span>Six-digit code</span><input className="otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength="6" value={code} onChange={(event) => { setCode(event.target.value.replace(/\D/g, '').slice(0, 6)); setError('') }} placeholder="· · · · · ·" aria-invalid={Boolean(error)} /></label>
-          {error && <p className="form-error-message" role="alert">{error}</p>}
-          <button className="primary-button entry-submit" type="submit">Continue setup</button>
-        </form>
-        <p className="entry-resend">{notice} <button type="button" className="entry-inline-button" onClick={resend}>Resend code</button></p>
-        <button className="entry-return-link" type="button" onClick={onBack}>Back to sign-up details</button>
-      </section>
-    </main>
-  )
-}
-
 function Onboarding({ initialCountryCode, onBack, onComplete, cloudManaged = false }) {
   const initialCountry = COUNTRIES.find((country) => country.code === initialCountryCode)
   const [values, setValues] = useState({
     organizationName: '',
+    businessType: '',
     countryText: initialCountry ? `${initialCountry.name} (${initialCountry.iso2})` : '',
     region: '',
     city: '',
@@ -280,10 +248,10 @@ function Onboarding({ initialCountryCode, onBack, onComplete, cloudManaged = fal
     event.preventDefault()
     const nextErrors = {}
     if (!values.organizationName.trim()) nextErrors.organizationName = 'Enter an organisation or business name.'
+    if (!values.businessType.trim()) nextErrors.businessType = 'Enter the kind of business you run.'
     if (!selectedCountry) nextErrors.countryText = 'Choose a business country from the list.'
     if (!values.region.trim()) nextErrors.region = 'Enter a state or region.'
     if (!values.city.trim()) nextErrors.city = 'Enter a city or business location.'
-    if (!BUSINESS_CATEGORIES.some((category) => category.id === values.category)) nextErrors.category = 'Choose a business category.'
     if (!values.startDate) nextErrors.startDate = 'Choose an inventory start date.'
     try {
       new Intl.Locale(values.language)
@@ -295,6 +263,7 @@ function Onboarding({ initialCountryCode, onBack, onComplete, cloudManaged = fal
     if (Object.keys(nextErrors).length) return
     onComplete({
       organizationName: values.organizationName.trim(),
+      businessType: values.businessType.trim(),
       countryCode: selectedCountry.code,
       countryName: selectedCountry.name,
       region: values.region.trim(),
@@ -312,21 +281,21 @@ function Onboarding({ initialCountryCode, onBack, onComplete, cloudManaged = fal
         <div className="entry-card-heading">
           <span className="entry-eyebrow">YOUR WORKSPACE, YOUR WAY</span>
           <h1>Set up your organisation</h1>
-          <p>{cloudManaged ? 'Choose the category and regional display settings for your account workspace.' : 'Choose the category and regional display settings for this local workspace.'}</p>
+          <p>{cloudManaged ? 'Tell us about your business and choose the regional settings for your account workspace.' : 'Tell us about your business and choose the regional settings for this local workspace.'}</p>
         </div>
-        <div className="entry-security-note" role="note"><strong>{cloudManaged ? 'Private account workspace' : 'One shared local workspace'}</strong><span>{cloudManaged ? 'This workspace is stored under your signed-in account and protected by database access policies.' : 'This setup selects an existing category workspace and saves it in this browser when storage is available.'}</span></div>
+        <div className="entry-security-note" role="note"><strong>{cloudManaged ? 'Private account workspace' : 'One shared local workspace'}</strong><span>{cloudManaged ? 'Your workspace uses a flexible inventory and is stored under your signed-in account.' : 'Your flexible workspace is saved in this browser when storage is available.'}</span></div>
         <form className="management-form entry-form" onSubmit={submit} noValidate>
           <div className="form-grid">
             <label className="form-field form-field-full"><span>Organisation or business name *</span><input autoFocus value={values.organizationName} onChange={(event) => update('organizationName', event.target.value)} aria-invalid={Boolean(errors.organizationName)} />{errors.organizationName && <small className="field-error" role="alert">{errors.organizationName}</small>}</label>
+            <label className="form-field form-field-full"><span>What kind of business do you run? *</span><input value={values.businessType} onChange={(event) => update('businessType', event.target.value)} placeholder="e.g. Handmade candles, tailoring, online shop" aria-invalid={Boolean(errors.businessType)} />{errors.businessType && <small className="field-error" role="alert">{errors.businessType}</small>}</label>
             <CountryInput id="business-country" label="Business country" value={values.countryText} onChange={updateCountry} error={errors.countryText} />
             <label className="form-field"><span>State or region *</span><input value={values.region} onChange={(event) => update('region', event.target.value)} aria-invalid={Boolean(errors.region)} />{errors.region && <small className="field-error" role="alert">{errors.region}</small>}</label>
             <label className="form-field"><span>City or business location *</span><input value={values.city} onChange={(event) => update('city', event.target.value)} aria-invalid={Boolean(errors.city)} />{errors.city && <small className="field-error" role="alert">{errors.city}</small>}</label>
             <label className="form-field"><span>Inventory start date *</span><input type="date" value={values.startDate} onChange={(event) => update('startDate', event.target.value)} aria-invalid={Boolean(errors.startDate)} />{errors.startDate && <small className="field-error" role="alert">{errors.startDate}</small>}</label>
-            <label className="form-field form-field-full"><span>Business industry/category *</span><select value={values.category} onChange={(event) => update('category', event.target.value)}>{BUSINESS_CATEGORIES.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select>{errors.category && <small className="field-error" role="alert">{errors.category}</small>}</label>
             <label className="form-field"><span>Preferred language *</span><select value={values.language} onChange={(event) => update('language', event.target.value)}>{LANGUAGE_OPTIONS.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}{!LANGUAGE_OPTIONS.some((language) => language.code === values.language) && <option value={values.language}>{values.language}</option>}</select>{errors.language && <small className="field-error" role="alert">{errors.language}</small>}</label>
             <label className="form-field"><span>Default currency *</span><select value={values.currency} onChange={(event) => update('currency', event.target.value)}>{CURRENCIES.map((currency) => <option key={currency.code} value={currency.code}>{currency.code} — {currency.name}</option>)}</select>{errors.currency && <small className="field-error" role="alert">{errors.currency}</small>}</label>
           </div>
-          <div className="onboarding-brand-preview"><CategoryLogo category={values.category} /><span>{BUSINESS_CATEGORIES.find((category) => category.id === values.category)?.name ?? 'Business category'}</span></div>
+          <div className="onboarding-brand-preview"><span>{values.businessType.trim() || 'Your business type'}</span></div>
           <div className="form-actions entry-form-actions">{!cloudManaged && <button className="secondary-button" type="button" onClick={onBack}>Back</button>}<button className="primary-button" type="submit">{cloudManaged ? 'Create private workspace' : 'Create organisation'}</button></div>
         </form>
       </section>
@@ -344,8 +313,8 @@ function Success({ organization, onContinue, onBack, cloudManaged = false }) {
         <div className="success-mark">✓</div>
         <span className="entry-eyebrow">{cloudManaged ? 'YOUR PRIVATE WORKSPACE IS READY' : 'YOUR LOCAL WORKSPACE IS READY'}</span>
         <h1>Lovely to have you,<br /><em>{organization.organizationName}.</em></h1>
-        <p>Your session is set up for {category?.name ?? 'your business'} in {organization.city}, {organization.countryName}.</p>
-        <div className="entry-security-note" role="note"><strong>{cloudManaged ? 'Account-protected data' : 'Browser-local workspace'}</strong><span>{cloudManaged ? 'Your workspace is saved to your account. Starting inventory is included as a starting point and can be edited or removed.' : 'No account or organisation was created on a server. The chosen category opens its existing starting inventory.'}</span></div>
+        <p>Your {organization.businessType || getCategoryLabel(category, 'business')} workspace is ready in {organization.city}, {organization.countryName}.</p>
+        <div className="entry-security-note" role="note"><strong>{cloudManaged ? 'Account-protected data' : 'Browser-local workspace'}</strong><span>{cloudManaged ? (category?.id === 'all-businesses' ? 'Your flexible workspace is saved to your account and starts with an empty inventory for you to build.' : 'Your workspace is saved to your account. Starting inventory is included as a starting point and can be edited or removed.') : (category?.id === 'all-businesses' ? 'No account or organisation was created on a server. Your flexible workspace starts with an empty inventory for you to build.' : 'No account or organisation was created on a server. The chosen category opens its existing starting inventory.')}</span></div>
         <button className="primary-button entry-submit" type="button" onClick={onContinue}>Continue to Dashboard</button>
         {!cloudManaged && <button className="entry-return-link" type="button" onClick={onBack}>Return to welcome</button>}
       </section>
@@ -354,7 +323,7 @@ function Success({ organization, onContinue, onBack, cloudManaged = false }) {
   )
 }
 
-export default function AuthFlow({ onEnterWorkspace, onOrganizationReady, cloudManaged = false }) {
+export default function AuthFlow({ onEnterWorkspace, onOrganizationReady, cloudManaged = false, supabaseConfigError = '' }) {
   const [screen, setScreen] = useState(cloudManaged ? 'onboarding' : 'welcome')
   const [profile, setProfile] = useState(null)
   const [organization, setOrganization] = useState(null)
@@ -366,10 +335,9 @@ export default function AuthFlow({ onEnterWorkspace, onOrganizationReady, cloudM
     setScreen('success')
   }
 
-  if (screen === 'signup') return <SignUp onSubmit={(details) => { setProfile(details); setScreen('verification') }} onSignIn={() => setScreen('signin')} onBack={() => setScreen('welcome')} />
-  if (screen === 'signin') return <SignIn onBack={() => setScreen('welcome')} onContinue={onEnterWorkspace} onSignUp={() => setScreen('signup')} />
-  if (screen === 'verification') return <Verification email={profile?.email ?? ''} onBack={() => setScreen('signup')} onContinue={() => setScreen('onboarding')} />
-  if (screen === 'onboarding') return <Onboarding initialCountryCode={profile?.countryCode} onBack={cloudManaged ? undefined : () => setScreen('verification')} onComplete={finishOnboarding} cloudManaged={cloudManaged} />
+  if (screen === 'signup') return <SignUp onSubmit={(details) => { setProfile(details); setScreen('onboarding') }} onSignIn={() => setScreen('signin')} onBack={() => setScreen('welcome')} />
+  if (screen === 'signin') return <SignIn onBack={() => setScreen('welcome')} onContinue={onEnterWorkspace} onSignUp={() => setScreen('signup')} supabaseConfigError={supabaseConfigError} />
+  if (screen === 'onboarding') return <Onboarding initialCountryCode={profile?.countryCode} onBack={cloudManaged ? undefined : () => setScreen('signup')} onComplete={finishOnboarding} cloudManaged={cloudManaged} />
   if (screen === 'success') return <Success organization={organization} onContinue={onEnterWorkspace} onBack={cloudManaged ? undefined : () => setScreen('welcome')} cloudManaged={cloudManaged} />
   return <Welcome onSignUp={() => setScreen('signup')} onSignIn={() => setScreen('signin')} onContinue={onEnterWorkspace} />
 }

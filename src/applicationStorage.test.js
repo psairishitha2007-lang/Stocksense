@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   createApplicationBackup,
+  loadApplicationData,
   loadApplicationDataSnapshot,
   restoreApplicationBackup,
   validateApplicationBackup,
@@ -20,6 +21,12 @@ function makeBackup() {
     currencyCode: 'USD',
     status: 'Completed',
     lines: [{ itemId: home.items[0].id, quantity: 2, unitPrice: 3.19 }],
+  })
+  home.salesReturns.push({
+    id: 'return-1',
+    orderId: 'sale-1',
+    date: '2026-10-25',
+    lines: [{ itemId: home.items[0].id, quantity: 1, unitPrice: 3.19 }],
   })
   home.purchaseOrders.push({
     id: 'purchase-1',
@@ -85,9 +92,33 @@ test('backup export contains its version, timestamp, scope, and supported busine
   assert.equal(validation.valid, true)
   assert.equal(validation.data.application.workspaces['home-foods'].items[0].quantity, 7.25)
   assert.equal(validation.data.application.workspaces['home-foods'].salesOrders[0].lines[0].unitPrice, 3.19)
+  assert.equal(validation.data.application.workspaces['home-foods'].salesReturns[0].lines[0].quantity, 1)
   assert.equal(validation.data.application.workspaces['home-foods'].purchaseOrders[0].lines[0].unitCost, 2.37)
   assert.equal(validation.data.application.workspaces['home-foods'].plannerScenarios[0].materials[0].costPerUnit, '2.37')
   assert.deepEqual(validation.data.application.customApplicationField, { preserved: true })
+})
+
+test('business profile accepts and preserves a customer-defined business type', () => {
+  const backup = makeBackup()
+  backup.data.application.organization = {
+    organizationName: 'Willow Studio',
+    businessType: 'Handmade candles and home fragrance',
+    countryCode: 'USA',
+    countryName: 'United States',
+    region: 'Oregon',
+    city: 'Portland',
+    category: 'all-businesses',
+    startDate: '2026-10-24',
+    language: 'en-US',
+    currency: 'USD',
+  }
+
+  const validation = validateApplicationBackup(backup)
+  assert.equal(validation.valid, true)
+  assert.equal(validation.data.application.organization.businessType, 'Handmade candles and home fragrance')
+
+  backup.data.application.organization.businessType = '  '
+  assert.equal(validateApplicationBackup(backup).valid, false)
 })
 
 test('backup export excludes credential-like fields and validation rejects backups containing them', () => {
@@ -183,6 +214,45 @@ test('local workspace loading blocks unsupported order currencies without modify
     organization: null,
     workspaceEntered: true,
   }, createDemoWorkspaces()), /incomplete or invalid/)
+})
+
+test('new and saved custom businesses open the empty workspace instead of bakery examples', () => {
+  installMemoryStorage()
+  let fresh
+  try {
+    fresh = loadApplicationData(createDemoWorkspaces())
+  } finally {
+    delete globalThis.window
+  }
+  assert.equal(fresh.businessCategory, 'all-businesses')
+  assert.equal(fresh.workspaceIsFresh, true)
+  assert.deepEqual(fresh.workspaces['all-businesses'].items, [])
+
+  const defaultWorkspaces = createDemoWorkspaces()
+  const bakeryItems = structuredClone(defaultWorkspaces['home-foods'].items)
+  const existingCustomBusiness = loadApplicationDataSnapshot({
+    version: 1,
+    workspaces: defaultWorkspaces,
+    businessCategory: 'home-foods',
+    organization: {
+      organizationName: 'Willow Studio',
+      businessType: 'Handmade candles',
+      countryCode: 'USA',
+      countryName: 'United States',
+      region: 'Oregon',
+      city: 'Portland',
+      category: 'home-foods',
+      startDate: '2026-10-24',
+      language: 'en-US',
+      currency: 'USD',
+    },
+    workspaceEntered: true,
+  }, createDemoWorkspaces())
+
+  assert.equal(existingCustomBusiness.businessCategory, 'all-businesses')
+  assert.equal(existingCustomBusiness.workspaceIsFresh, false)
+  assert.deepEqual(existingCustomBusiness.workspaces['all-businesses'].items, [])
+  assert.deepEqual(existingCustomBusiness.workspaces['home-foods'].items, bakeryItems)
 })
 
 test('invalid backups never modify existing local application or currency data', () => {

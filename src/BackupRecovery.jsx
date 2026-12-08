@@ -16,12 +16,13 @@ function summarize(application) {
   }
 }
 
-export default function BackupRecovery({ applicationData, currencySettings, onRestore, onExportSuccess }) {
+export default function BackupRecovery({ applicationData, currencySettings, onRestore, onExportSuccess, cloudManaged = false }) {
   const fileInput = useRef(null)
   const [preview, setPreview] = useState(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [isReading, setIsReading] = useState(false)
+  const [isRestoring, setIsRestoring] = useState(false)
 
   function exportBackup() {
     try {
@@ -87,15 +88,22 @@ export default function BackupRecovery({ applicationData, currencySettings, onRe
     }
   }
 
-  function confirmRestore() {
+  async function confirmRestore() {
     if (!preview) return
-    const result = onRestore(preview.backup)
-    if (result?.saved) {
-      setPreview(null)
-      setError('')
-      setMessage('Backup restored successfully. The current browser workspace and currency settings now match the selected backup.')
-    } else {
-      setError(result?.message ?? 'Backup was not restored. Existing data was not changed.')
+    setIsRestoring(true)
+    try {
+      const result = await onRestore(preview.backup)
+      if (result?.saved) {
+        setPreview(null)
+        setError('')
+        setMessage('Backup restored successfully. The current workspace and currency settings now match the selected backup.')
+      } else {
+        setError(result?.message ?? 'Backup was not restored. Existing data was not changed.')
+      }
+    } catch (restoreError) {
+      setError(`Backup restore failed (${restoreError.message}).`)
+    } finally {
+      setIsRestoring(false)
     }
   }
 
@@ -108,11 +116,11 @@ export default function BackupRecovery({ applicationData, currencySettings, onRe
   return (
     <article className="panel business-settings-panel backup-panel">
       <div className="management-toolbar">
-        <div><h2>Data Backup &amp; Recovery</h2><p>Export or restore the browser-local workspace, including all six business-category workspaces and regional settings.</p></div>
+      <div><h2>Data Backup &amp; Recovery</h2><p>{cloudManaged ? 'Export the selected business and regional settings. Normalized cloud restore is not yet available.' : 'Export or restore the browser-local workspace, including all six business-category workspaces and regional settings.'}</p></div>
       </div>
       <div className="backup-warning" role="note">
         <strong>Keep backup files private</strong>
-        <span>JSON backups contain business and organisation data. Store them securely. These are manual files—not cloud backups. Passwords, authentication secrets, tokens, credentials, and OTP values are not included.</span>
+        <span>{cloudManaged ? 'JSON backups contain the selected business data. Store them securely. They are manual files, separate from your live cloud account.' : 'JSON backups contain business and organisation data. Store them securely. These are manual files—not cloud backups.'} Passwords, authentication secrets, tokens, credentials, and OTP values are not included.</span>
       </div>
       <p className="backup-includes">Included: inventory, stock movements, sales and production orders, suppliers, purchase orders, recipes, expenses, planner scenarios, activity history, organisation profile, and country/currency/locale settings. Numeric amounts and quantities are preserved as recorded; no currency conversion is applied.</p>
       <div className="backup-actions">
@@ -132,7 +140,7 @@ export default function BackupRecovery({ applicationData, currencySettings, onRe
       {error && <p className="form-error-message backup-message" role="alert">{error}</p>}
       {message && <p className="backup-success backup-message" role="status">{message}</p>}
       {preview && <div className="backup-preview" role="region" aria-label="Backup import preview">
-        <h3>Review backup before replacing current data</h3>
+        <h3>Review backup before {cloudManaged ? 'restoring' : 'replacing current data'}</h3>
         <p><strong>File:</strong> {preview.fileName}</p>
         <p><strong>Exported:</strong> {new Date(preview.exportedAt).toLocaleString()}</p>
         <p><strong>Business category:</strong> {BUSINESS_CATEGORIES.find(({ id }) => id === preview.data.application.businessCategory)?.name}</p>
@@ -143,10 +151,10 @@ export default function BackupRecovery({ applicationData, currencySettings, onRe
           <li>{preview.summary.recipes} recipe records · {preview.summary.scenarios} planner scenarios</li>
           <li>{preview.summary.activities} activity history records across all categories</li>
         </ul>
-        <p className="backup-replace-warning">Confirming replaces all current local workspace and currency settings with this backup. Unsupported or extra data fields are retained in the imported workspace.</p>
+        <p className="backup-replace-warning">{cloudManaged ? 'Normalized cloud restore is not yet available. Confirming will report that no cloud records were changed.' : 'Confirming replaces all current local workspace and currency settings with this backup. Unsupported or extra data fields are retained in the imported workspace.'}</p>
         <div className="form-actions">
           <button className="secondary-button" type="button" onClick={cancelRestore}>Cancel import</button>
-          <button className="primary-button" type="button" onClick={confirmRestore}>Replace data with this backup</button>
+          <button className="primary-button" type="button" onClick={confirmRestore} disabled={isRestoring}>{isRestoring ? 'Restoring…' : cloudManaged ? 'Try to restore backup' : 'Replace data with this backup'}</button>
         </div>
       </div>}
     </article>

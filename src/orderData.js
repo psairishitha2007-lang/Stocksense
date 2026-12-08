@@ -176,17 +176,6 @@ export function getDemoRecipes(items, categoryId = 'home-foods') {
         ] }
         : {}
     },
-    'all-businesses': () => {
-      const product = findId('MIX-FIN-001')
-      const wax = findId('MIX-RAW-001')
-      const carton = findId('MIX-SUP-001')
-      return product && wax && carton
-        ? { [product]: [
-          { id: 'recipe-mix-wax', materialId: wax, quantity: 300, unit: 'g' },
-          { id: 'recipe-mix-carton', materialId: carton, quantity: 1, unit: 'pieces' },
-        ] }
-        : {}
-    },
   }
   return recipesByCategory[categoryId]?.() ?? {}
 }

@@ -52,6 +52,7 @@ export function saveSalesOrderTransaction({
   items,
   transactions,
   orders,
+  returns = [],
   nextOrder,
   reservations = {},
   now = new Date(),
@@ -62,9 +63,20 @@ export function saveSalesOrderTransaction({
   }
   const existing = orders.find((order) => order.id === nextOrder.id)
   const status = nextOrder.status ?? 'Pending'
+  const returnedQuantities = returns
+    .filter((entry) => entry.orderId === existing?.id)
+    .flatMap((entry) => entry.lines)
+    .reduce((totals, line) => {
+      totals[line.itemId] = (totals[line.itemId] ?? 0) + line.quantity
+      return totals
+    }, {})
   const salesTotal = Array.isArray(nextOrder.lines)
     ? nextOrder.lines.reduce((sum, line) => sum + Number(line?.quantity) * Number(line?.unitPrice), 0)
     : Number.NaN
+  const returnedItemIds = Object.keys(returnedQuantities)
+  const invalidReturnedSaleEdit = existing?.status === 'Completed' && returnedItemIds.length > 0
+    && (status !== 'Completed' || returnedItemIds.some((itemId) =>
+      getSalesQuantities(existing.lines)[itemId] !== getSalesQuantities(nextOrder.lines)[itemId]))
   if (!SALES_ORDER_STATUSES.includes(status)
     || typeof nextOrder.customer !== 'string' || !nextOrder.customer.trim()
     || !validDate(nextOrder.orderDate)
@@ -75,7 +87,9 @@ export function saveSalesOrderTransaction({
     || nextOrder.lines.some((line) => !line || !items.some((item) => item.id === line.itemId)
       || !Number.isFinite(line.quantity) || line.quantity <= 0
       || !Number.isFinite(line.unitPrice) || line.unitPrice < 0
-      || !Number.isFinite(line.quantity * line.unitPrice))) {
+      || !Number.isFinite(line.quantity * line.unitPrice)
+      || line.quantity < (returnedQuantities[line.itemId] ?? 0))
+    || invalidReturnedSaleEdit) {
     return { success: false, error: 'Sales order is invalid. Check the customer, date, products, quantities, and prices.' }
   }
 
@@ -115,6 +129,71 @@ export function saveSalesOrderTransaction({
     items: changedItems,
     transactions: [...movements, ...transactions],
     orders: nextOrders,
+  }
+}
+
+export function saveSalesReturnTransaction({
+  items,
+  transactions,
+  orders,
+  returns,
+  nextReturn,
+  now = new Date(),
+  idFactory = defaultId,
+}) {
+  const order = orders.find((entry) => entry.id === nextReturn?.orderId)
+  if (!order || order.status !== 'Completed' || !Array.isArray(nextReturn.lines) || !nextReturn.lines.length
+    || !validDate(nextReturn.date)
+    || nextReturn.lines.some((line) => !line || !Number.isFinite(line.quantity) || line.quantity <= 0)) {
+    return { success: false, error: 'Sales return is invalid or its order is not completed.' }
+  }
+  const alreadyReturned = (returns ?? [])
+    .filter((entry) => entry.orderId === order.id)
+    .flatMap((entry) => entry.lines)
+    .reduce((totals, line) => {
+      totals[line.itemId] = (totals[line.itemId] ?? 0) + line.quantity
+      return totals
+    }, {})
+  const saleQuantities = getSalesQuantities(order.lines)
+  const returnQuantities = getSalesQuantities(nextReturn.lines)
+  if (new Set(nextReturn.lines.map((line) => line.itemId)).size !== nextReturn.lines.length
+    || nextReturn.lines.some((line) => !Object.hasOwn(saleQuantities, line.itemId)
+      || line.quantity > saleQuantities[line.itemId] - (alreadyReturned[line.itemId] ?? 0))) {
+    return { success: false, error: 'Return quantities exceed the remaining quantity sold.' }
+  }
+  let changedItems
+  try {
+    changedItems = adjustStock(items, returnQuantities)
+  } catch (error) {
+    return { success: false, error: error.message }
+  }
+  const returned = {
+    ...nextReturn,
+    id: nextReturn.id ?? `SR-${idFactory()}`,
+    orderId: order.id,
+    lines: nextReturn.lines.map((line) => ({
+      itemId: line.itemId,
+      quantity: line.quantity,
+      unitPrice: order.lines.find((saleLine) => saleLine.itemId === line.itemId).unitPrice,
+    })),
+  }
+  const movements = Object.entries(returnQuantities).map(([itemId, quantity]) => {
+    const item = changedItems.find((entry) => entry.id === itemId)
+    return createMovement(item, quantity, {
+      type: 'Sales return',
+      reason: `Return for ${order.id}`,
+      currencyCode: order.currencyCode,
+      idFactory,
+      now,
+      notes: returned.notes ?? 'Stock restored from a recorded sales return.',
+    })
+  })
+  return {
+    success: true,
+    return: returned,
+    items: changedItems,
+    transactions: [...movements, ...transactions],
+    returns: [returned, ...(returns ?? [])],
   }
 }
 

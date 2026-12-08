@@ -4,7 +4,7 @@ import { appendActivityRecord, createActivityRecord } from './activityHistory.js
 import BusinessSettings from './BusinessSettings.jsx'
 import { useCurrency } from './currencyContext.js'
 import { CurrencyProvider } from './CurrencyProvider.jsx'
-import { BUSINESS_CATEGORIES } from './businessData.js'
+import { BUSINESS_CATEGORIES, getCountry } from './businessData.js'
 import {
   InventoryPage,
   ItemDetailsModal,
@@ -18,10 +18,11 @@ import { PurchasesPage, ReportsPage, SalesOrdersPage } from './Commerce.jsx'
 import {
   confirmProductionOrder,
   savePurchaseOrderTransaction,
+  saveSalesReturnTransaction,
   saveSalesOrderTransaction,
   transitionProductionOrder,
 } from './businessTransactions.js'
-import { createDemoWorkspaces } from './categoryInventoryData.js'
+import { createDemoWorkspaces, createEmptyWorkspaces } from './categoryInventoryData.js'
 import {
   loadApplicationData,
   loadApplicationDataSnapshot,
@@ -35,7 +36,8 @@ import PlannerPage from './Planner.jsx'
 import AuthFlow from './AuthFlow.jsx'
 import CloudApp from './CloudApp.jsx'
 import { saveCloudWorkspace } from './cloudWorkspaceStorage.js'
-import { supabase } from './supabaseClient.js'
+import { loadNormalizedBusinessApplication } from './cloudBusinessAdapter.js'
+import { supabase, supabaseConfigError } from './supabaseClient.js'
 import './App.css'
 
 const ActivityHistory = lazy(() => import('./ActivityHistory.jsx'))
@@ -149,11 +151,16 @@ function DashboardPage({ items, search, onNavigate, salesOrders, purchaseOrders,
         <div>
           <div className="eyebrow">KOSTHAGARA <span className="eyebrow-dot">·</span> {dateLabel.toUpperCase()} <span className="eyebrow-dot">·</span> YOUR DAILY OVERVIEW</div>
           <h1>{greeting}, {organization?.ownerName?.split(/\s+/)[0] ?? 'Amelia'} <span className="wave">✳</span></h1>
-          <p className="welcome-subtitle">Here&apos;s what&apos;s happening with your {selectedCategory?.name ?? 'business'}{organization ? ` in ${organization.city}, ${organization.countryName}` : ''} today.</p>
+          <p className="welcome-subtitle">Here&apos;s what&apos;s happening with your {organization?.businessType || organization?.organizationName || selectedCategory?.name || 'business'}{organization ? ` in ${organization.city}, ${organization.countryName}` : ''} today.</p>
         </div>
         <label className="date-button"><span aria-hidden="true">◷</span><select value={dateRange} onChange={(event) => setDateRange(Number(event.target.value))} aria-label="Dashboard date range"><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={3650}>All time</option></select></label>
       </div>
-      <CategoryBranding category={selectedCategory} compact />
+      <CategoryBranding
+        category={selectedCategory}
+        compact
+        title={organization?.businessType || organization?.organizationName}
+        subtitle={organization?.organizationName ? `Inventory for ${organization.organizationName}` : selectedCategory?.subtitle}
+      />
 
       <section className="stats-grid" aria-label="Inventory overview">
         <StatCard icon="items" label="Tracked products" value={items.length} change="Current workspace" note="products tracked" tone="green" />
@@ -259,7 +266,24 @@ function HelpCenterPage({ onNavigate }) {
   )
 }
 
-function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut }) {
+function AppContent({
+  cloudWorkspace,
+  cloudBackfillReport,
+  cloudBackfillWarning,
+  cloudSession,
+  cloudClient,
+  normalizedRepositories,
+  cloudBusiness,
+  cloudBusinesses = [],
+  cloudActionLoading = false,
+  cloudActionError = '',
+  cloudSelectionNotice = '',
+  onSelectCloudBusiness,
+  onCreateCloudBusiness,
+  onUpdateCloudBusiness,
+  onArchiveCloudBusiness,
+  onCloudSignOut,
+}) {
   const [initialData] = useState(() => cloudWorkspace
     ? loadApplicationDataSnapshot(cloudWorkspace.application_data, createDemoWorkspaces())
     : loadApplicationData(createDemoWorkspaces()))
@@ -298,10 +322,26 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
   const cloudSaveQueueError = useRef(null)
   const [cloudSaveError, setCloudSaveError] = useState('')
   const [cloudSaveRetry, setCloudSaveRetry] = useState(0)
-  const { items, transactions, recipes, orders, salesOrders, suppliers, purchaseOrders, expenses = [], plannerScenarios = [] } = workspaces[businessCategory]
+  const { items, transactions, recipes, orders, salesOrders, salesReturns = [], suppliers, customers = [], locations = [], stockTransfers = [], purchaseOrders, expenses = [], plannerScenarios = [] } = workspaces[businessCategory]
   const [modal, setModal] = useState(null)
   const [notice, setNotice] = useState('')
+  const [normalizedRefreshError, setNormalizedRefreshError] = useState('')
   const searchInputRef = useRef(null)
+  const normalizedMode = Boolean(normalizedRepositories && cloudBusiness)
+  const activeRepository = normalizedRepositories?.[businessCategory]
+
+  async function reloadNormalizedData() {
+    if (!normalizedMode) return
+    try {
+      const application = await loadNormalizedBusinessApplication(cloudClient, cloudBusiness, initialData)
+      setWorkspaces(application.workspaces)
+      setNormalizedRefreshError('')
+      return application
+    } catch (error) {
+      setNormalizedRefreshError(error.message)
+      return null
+    }
+  }
 
   useEffect(() => {
     function focusSearch(event) {
@@ -351,7 +391,11 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
   const setRecipes = (update) => updateWorkspaceField('recipes', update)
   const setOrders = (update) => updateWorkspaceField('orders', update)
   const setSalesOrders = (update) => updateWorkspaceField('salesOrders', update)
+  const setSalesReturns = (update) => updateWorkspaceField('salesReturns', update)
   const setSuppliers = (update) => updateWorkspaceField('suppliers', update)
+  const setCustomers = (update) => updateWorkspaceField('customers', update)
+  const setStockTransfers = (update) => updateWorkspaceField('stockTransfers', update)
+  const setLocations = (update) => updateWorkspaceField('locations', update)
   const setPurchaseOrders = (update) => updateWorkspaceField('purchaseOrders', update)
   const setExpenses = (update) => updateWorkspaceField('expenses', update)
   const setPlannerScenarios = (update) => updateWorkspaceField('plannerScenarios', update)
@@ -359,6 +403,14 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
   function updatePlannerScenarios(nextScenarios) {
     const previousScenarios = workspaces[businessCategory].plannerScenarios ?? []
     setPlannerScenarios(nextScenarios)
+    if (normalizedMode) {
+      onUpdateCloudBusiness({
+        businessId: cloudBusiness.id,
+        name: cloudBusiness.name,
+        businessType: cloudBusiness.business_type ?? organization?.businessType ?? '',
+        profile: { ...cloudBusiness.profile, plannerScenarios: nextScenarios },
+      }).catch((error) => setNotice(`Planner scenarios could not be saved: ${error.message}`))
+    }
     const added = nextScenarios.filter((scenario) => !previousScenarios.some((entry) => entry.id === scenario.id))
     const removed = previousScenarios.filter((scenario) => !nextScenarios.some((entry) => entry.id === scenario.id))
     for (const scenario of added) {
@@ -392,10 +444,19 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
         },
       }
     })
+    if (normalizedMode) {
+      const repository = normalizedRepositories[workspaceId]
+      if (repository) {
+        repository.activity.append(record).catch((error) => {
+          setNotice(`Activity history could not be saved: ${error.message}`)
+        })
+      }
+    }
+    return record
   }
 
   function recordActivities(entries, workspaceId = businessCategory) {
-    entries.forEach((entry) => recordActivity(entry, workspaceId))
+    return entries.map((entry) => recordActivity(entry, workspaceId))
   }
 
   useEffect(() => {
@@ -419,7 +480,7 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
   }, [workspaces, businessCategory, organization, entryFlowOpen, storageMode, applicationExtras, cloudSession])
 
   useEffect(() => {
-    if (!cloudSession || storageMode !== 'ready') return
+    if (!cloudSession || normalizedMode || storageMode !== 'ready') return
     const data = {
       ...applicationExtras,
       currencySettings: { countryCode, currency, locale },
@@ -439,7 +500,7 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
       cloudSaveQueueError.current = error
       setCloudSaveError(error.message)
     })
-  }, [workspaces, businessCategory, organization, entryFlowOpen, storageMode, applicationExtras, countryCode, currency, locale, cloudSession, cloudClient, cloudSaveRetry])
+  }, [workspaces, businessCategory, organization, entryFlowOpen, storageMode, applicationExtras, countryCode, currency, locale, cloudSession, cloudClient, cloudSaveRetry, normalizedMode])
 
   const lowStockCount = useMemo(() => items.filter((item) => item.quantity <= item.reorderLevel).length, [items])
   const reservations = useMemo(() => getReservations(orders), [orders])
@@ -455,27 +516,25 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
   }, [cloudSession, organization, countryCode, currency, locale, setCountryCode, setCurrency, setLocale])
 
   function applyOrganizationSettings(profile) {
+    if (!cloudSession && initialData.workspaceIsFresh) setWorkspaces(createEmptyWorkspaces())
     setOrganization(profile)
     setBusinessCategory(profile.category)
     setCountryCode(profile.countryCode)
     setCurrency(profile.currency)
     setLocale(profile.language)
-    recordActivity({
-      category: 'settings',
-      action: 'organization-updated',
-      description: `Updated business profile for ${profile.organizationName}`,
-    }, profile.category)
   }
 
-  function changeBusinessCategory(category) {
-    if (category === businessCategory) return
-    setBusinessCategory(category)
-    const categoryName = BUSINESS_CATEGORIES.find((entry) => entry.id === category)?.name ?? category
-    recordActivity({
-      category: 'settings',
-      action: 'business-category-changed',
-      description: `Switched business category to ${categoryName}`,
-    }, category)
+  function changeBusinessType(businessType) {
+    setOrganization((current) => current ? { ...current, businessType } : current)
+    if (!normalizedMode && businessCategory !== 'all-businesses') setBusinessCategory('all-businesses')
+    if (normalizedMode && organization) {
+      onUpdateCloudBusiness({
+        businessId: cloudBusiness.id,
+        name: cloudBusiness.name,
+        businessType,
+        profile: { ...cloudBusiness.profile, businessType },
+      }).catch((error) => setNotice(`Could not save business type: ${error.message}`))
+    }
   }
 
   function changeCurrencySetting(field, value) {
@@ -484,6 +543,21 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
     if (field === 'countryCode') setCountryCode(value)
     if (field === 'currency') setCurrency(value)
     if (field === 'locale') setLocale(value)
+    if (normalizedMode && organization) {
+      const profile = {
+        ...cloudBusiness.profile,
+        countryCode: field === 'countryCode' ? value : countryCode,
+        countryName: field === 'countryCode' ? getCountry(value)?.name : organization?.countryName,
+        currency: field === 'currency' ? value : currency,
+        language: field === 'locale' ? value : locale,
+      }
+      onUpdateCloudBusiness({
+        businessId: cloudBusiness.id,
+        name: cloudBusiness.name,
+        businessType: cloudBusiness.business_type ?? organization.businessType,
+        profile,
+      }).catch((error) => setNotice(`Could not save business settings: ${error.message}`))
+    }
     const label = field === 'countryCode' ? 'country' : field
     recordActivity({
       category: 'settings',
@@ -541,6 +615,12 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
   }
 
   function importBackup(backup) {
+    if (normalizedMode) {
+      return {
+        saved: false,
+        message: 'This backup is valid, but restoring into normalized cloud tables is not enabled yet. No business records were changed; the retained legacy workspace remains intact.',
+      }
+    }
     const validation = cloudSession ? validateApplicationBackup(backup) : null
     const result = cloudSession
       ? validation.valid
@@ -579,7 +659,7 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
     return result
   }
 
-  function saveItem(updatedItem) {
+  async function saveItem(updatedItem) {
     const oldItem = items.find((item) => item.id === updatedItem.id)
     if (oldItem && oldItem.type !== updatedItem.type) {
       const usedByRecipe = Boolean(recipes[oldItem.id]) || Object.values(recipes).some((recipe) => recipe.some((component) => component.materialId === oldItem.id))
@@ -610,6 +690,44 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
         setNotice('This unit is used by a saved recipe or confirmed order and cannot be changed.')
         return
       }
+    }
+    if (normalizedMode) {
+      try {
+        const categoryExists = (workspaces[businessCategory].inventoryCategories ?? [])
+          .some(({ name }) => name.trim().toLowerCase() === updatedItem.category.trim().toLowerCase())
+        if (!categoryExists) {
+          await activeRepository.inventoryCategories.create({
+            id: `category-${crypto.randomUUID()}`,
+            name: updatedItem.category.trim(),
+          })
+        }
+        await activeRepository.inventory.save(updatedItem, crypto.randomUUID())
+        await reloadNormalizedData()
+      } catch (error) {
+        setNotice(`Could not save inventory item: ${error.message}`)
+        return false
+      }
+      const changedQuantity = oldItem && oldItem.quantity !== updatedItem.quantity
+      recordActivities([
+        {
+          category: 'inventory',
+          action: oldItem ? 'item-edited' : 'item-created',
+          description: oldItem ? `Updated inventory item ${updatedItem.name}` : `Created inventory item ${updatedItem.name}`,
+          itemName: updatedItem.name,
+          ...(!oldItem ? { quantity: updatedItem.quantity, unit: updatedItem.unit } : {}),
+        },
+        ...(changedQuantity ? [{
+          category: 'inventory',
+          action: 'stock-adjusted',
+          description: `Adjusted opening stock for ${updatedItem.name} (${updatedItem.quantity > oldItem.quantity ? 'increased' : 'decreased'})`,
+          itemName: updatedItem.name,
+          quantity: Math.abs(updatedItem.quantity - oldItem.quantity),
+          unit: updatedItem.unit,
+        }] : []),
+      ])
+      setModal(null)
+      setNotice(oldItem ? `${updatedItem.name} updated.` : `${updatedItem.name} added to inventory.`)
+      return true
     }
     setItems((currentItems) => oldItem
       ? currentItems.map((item) => item.id === updatedItem.id ? { ...updatedItem, dataSource: oldItem.dataSource ?? 'user' } : item)
@@ -662,7 +780,7 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
     ])
   }
 
-  function handleItemAction(action, item) {
+  async function handleItemAction(action, item) {
     if (action === 'view') setModal({ type: 'details', item })
     if (action === 'edit') setModal({ type: 'edit', item })
     if (action === 'delete' && window.confirm(`Delete ${item.name} from the item list? Existing history entries will remain.`)) {
@@ -673,6 +791,23 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
         || purchaseOrders.some((order) => order.lines.some((line) => line.itemId === item.id))
       if (usedByRecipe || usedByOrder || usedByCommerce) {
         setNotice(`${item.name} is referenced by a saved recipe or order and cannot be deleted.`)
+        return
+      }
+      if (normalizedMode) {
+        try {
+          await activeRepository.inventory.archive(item.id)
+          await reloadNormalizedData()
+        } catch (error) {
+          setNotice(`Could not archive inventory item: ${error.message}`)
+          return
+        }
+        setNotice(`${item.name} archived. Existing inventory history was kept.`)
+        recordActivity({
+          category: 'inventory',
+          action: 'item-deleted',
+          description: `Archived inventory item ${item.name}`,
+          itemName: item.name,
+        })
         return
       }
       setItems((current) => current.filter((candidate) => candidate.id !== item.id))
@@ -692,7 +827,92 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
     }
   }
 
-  function recordMovement(type, movement) {
+  async function saveLocation(location) {
+    if (!location.name?.trim()) return false
+    const exists = locations.some((entry) => entry.name.toLowerCase() === location.name.trim().toLowerCase() && entry.id !== location.id)
+    if (exists) return false
+    const saved = { ...location, id: location.id ?? `location-${crypto.randomUUID()}`, name: location.name.trim(), address: location.address?.trim() ?? '' }
+    if (normalizedMode) {
+      try {
+        if (location.id) await activeRepository.locations.update(location.id, saved)
+        else await activeRepository.locations.create(saved)
+        await reloadNormalizedData()
+      } catch (error) {
+        setNotice(`Could not save location: ${error.message}`)
+        return false
+      }
+    } else {
+      setLocations((current) => location.id ? current.map((entry) => entry.id === saved.id ? saved : entry) : [...current, saved])
+    }
+    setNotice(`${saved.name} saved as an inventory location.`)
+    return true
+  }
+
+  async function transferStock(transfer) {
+    const item = items.find((candidate) => candidate.id === transfer.itemId)
+    if (!item || !Number.isFinite(transfer.quantity) || transfer.quantity <= 0 || transfer.fromName === transfer.toName) return false
+    if (normalizedMode) {
+      const fromLocation = locations.find(({ name }) => name === transfer.fromName)
+      const toLocation = locations.find(({ name }) => name === transfer.toName)
+      if (!fromLocation || !toLocation) {
+        setNotice('Choose locations that belong to the selected business.')
+        return false
+      }
+      try {
+        await activeRepository.inventory.transfer({
+          itemId: item.id,
+          fromLocationId: fromLocation.id,
+          toLocationId: toLocation.id,
+          quantity: transfer.quantity,
+          date: transfer.date,
+          notes: transfer.notes,
+          idempotencyKey: crypto.randomUUID(),
+        })
+        await reloadNormalizedData()
+      } catch (error) {
+        setNotice(`Could not transfer inventory: ${error.message}`)
+        return false
+      }
+      setNotice(`${formatNumber(transfer.quantity, { maximumFractionDigits: 2 })} ${item.unit} transferred from ${transfer.fromName} to ${transfer.toName}.`)
+      recordActivity({
+        category: 'inventory',
+        action: 'stock-transferred',
+        description: `Transferred ${transfer.quantity} ${item.unit} of ${item.name} from ${transfer.fromName} to ${transfer.toName}`,
+        itemName: item.name,
+        quantity: transfer.quantity,
+        unit: item.unit,
+      })
+      return true
+    }
+    const stockByLocation = { ...(item.stockByLocation ?? {}) }
+    if (Object.keys(stockByLocation).length === 0) stockByLocation[item.location || 'Main store'] = item.quantity
+    const sourceQuantity = stockByLocation[transfer.fromName] ?? 0
+    if (sourceQuantity - (reservations[item.id] ?? 0) < transfer.quantity) return false
+    stockByLocation[transfer.fromName] = sourceQuantity - transfer.quantity
+    stockByLocation[transfer.toName] = (stockByLocation[transfer.toName] ?? 0) + transfer.quantity
+    setItems((current) => current.map((candidate) => candidate.id === item.id ? { ...candidate, stockByLocation } : candidate))
+    setStockTransfers((current) => [{ ...transfer, id: `transfer-${crypto.randomUUID()}` }, ...current])
+    setTransactions((current) => [{
+      id: `transaction-${crypto.randomUUID()}`,
+      date: transfer.date,
+      createdAt: new Date(`${transfer.date}T${new Date().toTimeString().slice(0, 8)}`).toISOString(),
+      itemId: item.id,
+      itemName: item.name,
+      sku: item.sku,
+      type: 'Location transfer',
+      quantity: transfer.quantity,
+      reason: `Transferred ${transfer.fromName} to ${transfer.toName}`,
+      balance: item.quantity,
+      unit: item.unit,
+      currencyCode: item.currencyCode,
+      notes: transfer.notes,
+      location: transfer.toName,
+    }, ...current])
+    setNotice(`${formatNumber(transfer.quantity, { maximumFractionDigits: 2 })} ${item.unit} transferred from ${transfer.fromName} to ${transfer.toName}.`)
+    return true
+  }
+
+  async function recordMovement(type, movement) {
     const item = items.find((candidate) => candidate.id === movement.item.id)
     if (!item) {
       setNotice('That item no longer exists. Refresh your item list and try again.')
@@ -706,7 +926,11 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
       setNotice('Stock-in cost is invalid. Enter a finite cost of zero or more and select a currency.')
       return
     }
-    const available = Math.max(0, item.quantity - (reservations[item.id] ?? 0))
+    const movementLocation = movement.location || item.location || 'Main store'
+    const locationQuantity = item.stockByLocation?.[movementLocation]
+    const available = movement.location && Number.isFinite(locationQuantity)
+      ? Math.max(0, locationQuantity - (reservations[item.id] ?? 0))
+      : Math.max(0, item.quantity - (reservations[item.id] ?? 0))
     if (type === 'Stock Out' && movement.quantity > available) {
       setNotice(`Not enough unreserved stock. ${formatNumber(available, { maximumFractionDigits: 2 })} ${item.unit} are available; ${formatNumber(reservations[item.id] ?? 0, { maximumFractionDigits: 2 })} ${item.unit} are reserved.`)
       return
@@ -716,9 +940,64 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
       setNotice(`This stock movement would create an invalid balance for ${item.name}.`)
       return
     }
+    if (normalizedMode) {
+      const delta = type === 'Stock In' ? movement.quantity : -movement.quantity
+      let committedBalance = balance
+      try {
+        if (type === 'Stock In') {
+          const result = await activeRepository.inventory.stockIn({
+            item: {
+              ...item,
+              quantity: balance,
+              costPerUnit: movement.cost,
+              currencyCode: movement.currencyCode,
+              supplier: movement.supplier || item.supplier,
+              ...(movement.batchNumber ? { batchNumber: movement.batchNumber } : {}),
+              ...(movement.serialNumber ? { serialNumber: movement.serialNumber } : {}),
+              ...(movement.location ? { location: movement.location } : {}),
+            },
+            delta,
+            reason: movement.reason,
+            date: movement.date,
+            notes: movement.notes,
+            location: movementLocation,
+            idempotencyKey: movement.idempotencyKey,
+          })
+          const resultBalance = Number(result?.movement?.balance)
+          if (Number.isFinite(resultBalance)) committedBalance = resultBalance
+        } else {
+          const result = await activeRepository.inventory.recordMovement({
+            itemId: item.id,
+            delta,
+            type,
+            reason: movement.reason,
+            date: movement.date,
+            notes: movement.notes,
+            idempotencyKey: movement.idempotencyKey,
+          })
+          const resultBalance = Number(result?.balance)
+          if (Number.isFinite(resultBalance)) committedBalance = resultBalance
+        }
+        await reloadNormalizedData()
+      } catch (error) {
+        setNotice(`Stock movement was not saved: ${error.message}. Refresh to verify the recorded balance before retrying.`)
+        return false
+      }
+      setModal(null)
+      setNotice(`${type} recorded for ${item.name}. New balance: ${formatNumber(committedBalance, { maximumFractionDigits: 2 })} ${item.unit}.`)
+      return true
+    }
+    const locationName = movement.location || item.location || 'Main store'
+    const stockByLocation = { ...(item.stockByLocation ?? {}) }
+    if (Object.keys(stockByLocation).length === 0) stockByLocation[item.location || 'Main store'] = item.quantity
+    stockByLocation[locationName] = Math.max(0, (stockByLocation[locationName] ?? 0) + (type === 'Stock In' ? movement.quantity : -movement.quantity))
     const updatedItem = {
       ...item,
       quantity: balance,
+      stockByLocation,
+      location: movement.location || item.location,
+      ...(movement.batchNumber ? { batchNumber: movement.batchNumber } : {}),
+      ...(movement.serialNumber ? { serialNumber: movement.serialNumber } : {}),
       ...(type === 'Stock In' && movement.supplier ? { supplier: movement.supplier } : {}),
       ...(type === 'Stock In' ? { costPerUnit: movement.cost, currencyCode: movement.currencyCode } : {}),
     }
@@ -736,6 +1015,9 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
       balance,
       unit: item.unit,
       supplier: movement.supplier,
+      location: movement.location,
+      batchNumber: movement.batchNumber,
+      serialNumber: movement.serialNumber,
       cost: movement.cost,
       currencyCode: movement.currencyCode,
       notes: movement.notes,
@@ -752,7 +1034,7 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
     })
   }
 
-  function createOrder(data) {
+  async function createOrder(data) {
     const nextNumber = Math.max(1000, ...orders.map((order) => Number(order.id.replace(/\D/g, '')) || 0)) + 1
     const order = {
       ...data,
@@ -762,6 +1044,23 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
       productionRecorded: false,
       dispatched: false,
       requirements: [],
+    }
+    if (normalizedMode) {
+      try {
+        await activeRepository.production.saveOrder(order, crypto.randomUUID())
+        await reloadNormalizedData()
+      } catch (error) {
+        setNotice(`Could not create production order: ${error.message}`)
+        return false
+      }
+      setNotice(`${order.id} saved as a proposal. No inventory has been reserved or deducted.`)
+      recordActivity({
+        category: 'production',
+        action: 'production-order-created',
+        description: `Created production order ${order.id}`,
+        orderName: order.id,
+      })
+      return true
     }
     setOrders((current) => [order, ...current])
     setNotice(`${order.id} saved as a proposal. No inventory has been reserved or deducted.`)
@@ -773,11 +1072,12 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
     })
   }
 
-  function saveSalesOrder(nextOrder) {
+  async function saveSalesOrder(nextOrder) {
       const result = saveSalesOrderTransaction({
         items,
         transactions,
         orders: salesOrders,
+        returns: salesReturns,
         nextOrder,
         reservations,
       })
@@ -786,6 +1086,35 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
         return false
       }
       const { order, existing } = result
+      if (normalizedMode) {
+        try {
+          await activeRepository.sales.saveOrder(order, crypto.randomUUID())
+          await reloadNormalizedData()
+        } catch (error) {
+          setNotice(`Could not save sales order: ${error.message}`)
+          return false
+        }
+        setNotice(existing
+          ? `${order.id} updated. Inventory was reconciled to its completed status.`
+          : order.status === 'Completed'
+            ? `${order.id} saved as completed. Stock was deducted once.`
+            : `${order.id} saved. No stock changed until it is completed.`)
+        recordActivity({
+          category: 'sales',
+          action: existing ? 'sales-order-edited' : 'sales-order-created',
+          description: `${existing ? 'Updated' : 'Created'} sales order ${order.id}`,
+          orderName: order.id,
+        })
+        if (existing?.status !== order.status) {
+          recordActivity({
+            category: 'sales',
+            action: order.status === 'Completed' ? 'sales-order-completed' : `sales-order-${order.status.toLowerCase()}`,
+            description: `${order.status === 'Completed' ? 'Completed' : 'Changed status of'} sales order ${order.id}`,
+            orderName: order.id,
+          })
+        }
+        return true
+      }
       setItems(result.items)
       setTransactions(result.transactions)
       setSalesOrders(result.orders)
@@ -844,9 +1173,13 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
       return true
   }
 
-  function deleteSalesOrder(order) {
+  async function deleteSalesOrder(order) {
       if (order.status !== 'Cancelled') {
         setNotice('Only cancelled sales orders can be deleted.')
+        return
+      }
+      if (normalizedMode) {
+        setNotice('Cancelled sales orders are retained in the normalized history and cannot be permanently deleted.')
         return
       }
       setSalesOrders((current) => current.filter((entry) => entry.id !== order.id))
@@ -859,9 +1192,65 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
       })
   }
 
-  function saveSupplier(nextSupplier) {
+  async function saveCustomer(nextCustomer) {
+    if (!nextCustomer.name?.trim() || customers.some((customer) => customer.name.trim().toLowerCase() === nextCustomer.name.trim().toLowerCase() && customer.id !== nextCustomer.id)) return false
+    const customer = { ...nextCustomer, id: nextCustomer.id ?? `customer-${crypto.randomUUID()}` }
+    if (normalizedMode) {
+      try {
+        if (nextCustomer.id) await activeRepository.customers.update(customer.id, customer)
+        else await activeRepository.customers.create(customer)
+        await reloadNormalizedData()
+      } catch (error) {
+        setNotice(`Could not save customer: ${error.message}`)
+        return false
+      }
+      setNotice(`${customer.name} saved.`)
+      return true
+    }
+    setCustomers((current) => nextCustomer.id
+      ? current.map((entry) => entry.id === customer.id ? customer : entry)
+      : [customer, ...current])
+    setNotice(`${customer.name} saved for this session.`)
+    return true
+  }
+
+  async function deleteCustomer(customer) {
+    if (salesOrders.some((order) => order.customerId === customer.id)) {
+      setNotice('This customer is used by a sales order and cannot be deleted.')
+      return
+    }
+    if (window.confirm(`Delete ${customer.name}?`)) {
+      if (normalizedMode) {
+        try {
+          await activeRepository.customers.archive(customer.id)
+          await reloadNormalizedData()
+        } catch (error) {
+          setNotice(`Could not archive customer: ${error.message}`)
+          return
+        }
+        setNotice(`${customer.name} archived.`)
+        return
+      }
+      setCustomers((current) => current.filter((entry) => entry.id !== customer.id))
+      setNotice(`${customer.name} deleted from this session.`)
+    }
+  }
+
+  async function saveSupplier(nextSupplier) {
       if (!nextSupplier.name?.trim() || suppliers.some((supplier) => supplier.name.trim().toLowerCase() === nextSupplier.name.trim().toLowerCase() && supplier.id !== nextSupplier.id)) return false
       const supplier = { ...nextSupplier, id: nextSupplier.id ?? `supplier-${crypto.randomUUID()}` }
+      if (normalizedMode) {
+        try {
+          if (nextSupplier.id) await activeRepository.suppliers.update(supplier.id, supplier)
+          else await activeRepository.suppliers.create(supplier)
+          await reloadNormalizedData()
+        } catch (error) {
+          setNotice(`Could not save supplier: ${error.message}`)
+          return false
+        }
+        setNotice(`${supplier.name} saved.`)
+        return true
+      }
       setSuppliers((current) => nextSupplier.id
         ? current.map((entry) => entry.id === supplier.id ? supplier : entry)
         : [supplier, ...current])
@@ -869,12 +1258,65 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
       return true
   }
 
-  function deleteSupplier(id) {
+  async function deleteSupplier(id) {
+      if (normalizedMode) {
+        try {
+          await activeRepository.suppliers.archive(id)
+          await reloadNormalizedData()
+        } catch (error) {
+          setNotice(`Could not archive supplier: ${error.message}`)
+          return
+        }
+        setNotice('Supplier archived.')
+        return
+      }
       setSuppliers((current) => current.filter((supplier) => supplier.id !== id))
       setNotice('Supplier removed from this session.')
   }
 
-  function savePurchaseOrder(nextOrder) {
+  async function saveSalesReturn(nextReturn) {
+    const result = saveSalesReturnTransaction({
+      items,
+      transactions,
+      orders: salesOrders,
+      returns: salesReturns,
+      nextReturn,
+    })
+    if (!result.success) {
+      setNotice(result.error)
+      return false
+    }
+    if (normalizedMode) {
+      try {
+        await activeRepository.sales.recordReturn(result.return, crypto.randomUUID())
+        await reloadNormalizedData()
+      } catch (error) {
+        setNotice(`Could not record sales return: ${error.message}`)
+        return false
+      }
+      setNotice(`${result.return.id} recorded. Returned quantities were added back to inventory.`)
+      recordActivity({
+        category: 'sales',
+        action: 'sales-return-recorded',
+        description: `Recorded return ${result.return.id} for ${result.return.orderId}`,
+        orderName: result.return.orderId,
+      })
+      return true
+    }
+    setItems(result.items)
+    setTransactions(result.transactions)
+    setSalesReturns(result.returns)
+    setNotice(`${result.return.id} recorded. Returned quantities were added back to inventory.`)
+    recordActivity({
+      category: 'sales',
+      action: 'sales-return-recorded',
+      description: `Recorded return ${result.return.id} for ${result.return.orderId}`,
+      orderName: result.return.orderId,
+    })
+    return true
+  }
+
+  async function savePurchaseOrder(nextOrder) {
       const result = savePurchaseOrderTransaction({
         items,
         transactions,
@@ -888,6 +1330,33 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
         return false
       }
       const { order: normalized, existing } = result
+      if (normalizedMode) {
+        try {
+          await activeRepository.purchases.saveOrder(normalized, crypto.randomUUID())
+          await reloadNormalizedData()
+        } catch (error) {
+          setNotice(`Could not save purchase order: ${error.message}`)
+          return false
+        }
+        setNotice(existing
+          ? `${normalized.id} updated. Stock changed only by newly received or reversed quantities.`
+          : `${normalized.id} saved as ${normalized.status}. No stock was added.`)
+        recordActivity({
+          category: 'purchases',
+          action: existing ? 'purchase-order-edited' : 'purchase-order-created',
+          description: `${existing ? 'Updated' : 'Created'} purchase order ${normalized.id}`,
+          orderName: normalized.id,
+        })
+        if (existing?.status !== normalized.status) {
+          recordActivity({
+            category: 'purchases',
+            action: normalized.status === 'Cancelled' ? 'purchase-order-cancelled' : 'purchase-order-status-changed',
+            description: `Changed purchase order ${normalized.id} to ${normalized.status}`,
+            orderName: normalized.id,
+          })
+        }
+        return true
+      }
       setItems(result.items)
       setTransactions(result.transactions)
       setPurchaseOrders(result.orders)
@@ -926,10 +1395,14 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
       return true
   }
 
-  function deletePurchaseOrder(id) {
+  async function deletePurchaseOrder(id) {
       const order = purchaseOrders.find((entry) => entry.id === id)
       if (!order || order.status !== 'Cancelled' || order.lines.some((line) => Number(line.receivedQuantity ?? 0) > 0)) {
         setNotice('Only cancelled purchase orders with no received quantities can be deleted.')
+        return
+      }
+      if (normalizedMode) {
+        setNotice('Cancelled purchase orders are retained in the normalized history and cannot be permanently deleted.')
         return
       }
       setPurchaseOrders((current) => current.filter((entry) => entry.id !== id))
@@ -942,22 +1415,66 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
       })
   }
 
-  function saveExpense(expense) {
+  async function saveExpense(expense) {
     if (!expense.description?.trim() || !expense.date || !Number.isFinite(expense.amount) || expense.amount <= 0 || !expense.currencyCode) {
       setNotice('Expense is invalid. Enter a description, date, positive amount, and currency.')
       return false
+    }
+    if (normalizedMode) {
+      try {
+        await activeRepository.expenses.save(expense)
+        await reloadNormalizedData()
+      } catch (error) {
+        setNotice(`Could not save expense: ${error.message}`)
+        return false
+      }
+      setNotice(`${expense.description} saved as a manual business expense.`)
+      recordActivity({
+        category: 'purchases',
+        action: 'expense-recorded',
+        description: `Recorded expense ${expense.description}`,
+      })
+      return true
     }
     setExpenses((current) => [expense, ...current])
     setNotice(`${expense.description} saved as a manual business expense.`)
     return true
   }
 
-  function deleteExpense(id) {
+  async function deleteExpense(id) {
+    if (normalizedMode) {
+      try {
+        await activeRepository.expenses.delete(id)
+        await reloadNormalizedData()
+      } catch (error) {
+        setNotice(`Could not delete expense: ${error.message}`)
+        return
+      }
+      setNotice('Expense deleted.')
+      return
+    }
     setExpenses((current) => current.filter((expense) => expense.id !== id))
     setNotice('Expense removed from this browser.')
   }
 
-  function updateOrder(oldOrder, data) {
+  async function updateOrder(oldOrder, data) {
+    if (normalizedMode) {
+      try {
+        await activeRepository.production.saveOrder({ ...oldOrder, ...data }, crypto.randomUUID())
+        await reloadNormalizedData()
+      } catch (error) {
+        setNotice(`Could not update production order: ${error.message}`)
+        return false
+      }
+      setNotice(`${oldOrder.id} proposal updated. No inventory has changed.`)
+      recordActivity({
+        category: 'production',
+        action: 'production-order-edited',
+        description: `Updated production order ${oldOrder.id}`,
+        orderName: oldOrder.id,
+      })
+      return true
+    }
     setOrders((current) => current.map((order) => order.id === oldOrder.id && !order.confirmed
       ? { ...order, ...data }
       : order))
@@ -970,7 +1487,24 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
     })
   }
 
-  function confirmOrder(order) {
+  async function confirmOrder(order) {
+    if (normalizedMode) {
+      try {
+        await activeRepository.production.confirmOrder(order.id, crypto.randomUUID())
+        await reloadNormalizedData()
+      } catch (error) {
+        setNotice(`Could not confirm production order: ${error.message}`)
+        return false
+      }
+      setNotice(`${order.id} confirmed. Ingredient requirements are reserved, but no stock has been deducted.`)
+      recordActivity({
+        category: 'production',
+        action: 'production-order-confirmed',
+        description: `Confirmed production order ${order.id} and reserved materials`,
+        orderName: order.id,
+      })
+      return true
+    }
     const result = confirmProductionOrder({
       orders,
       orderId: order.id,
@@ -992,7 +1526,35 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
     })
   }
 
-  function changeOrderStatus(order, action, actualUsage = []) {
+  async function changeOrderStatus(order, action, actualUsage = []) {
+    if (normalizedMode) {
+      try {
+        await activeRepository.production.transitionOrder({
+          orderId: order.id,
+          action,
+          actualUsage,
+          idempotencyKey: crypto.randomUUID(),
+        })
+        await reloadNormalizedData()
+      } catch (error) {
+        setNotice(`Could not update production order: ${error.message}`)
+        return false
+      }
+      const notices = {
+        cancel: `${order.id} cancelled. Any reserved ingredients have been released.`,
+        start: `${order.id} is now in progress. Reserved stock has not been deducted yet.`,
+        produce: `${order.id} production recorded. Materials were deducted and finished goods added once.`,
+        complete: `${order.id} completed and dispatched. Finished-product stock was deducted once.`,
+      }
+      setNotice(notices[action] ?? `${order.id} updated.`)
+      recordActivity({
+        category: 'production',
+        action: action === 'produce' ? 'production-recorded' : `production-order-${action === 'cancel' ? 'cancelled' : action === 'complete' ? 'completed' : 'started'}`,
+        description: `${action === 'produce' ? 'Recorded production for' : action === 'complete' ? 'Completed and dispatched' : action === 'cancel' ? 'Cancelled' : action === 'start' ? 'Started' : 'Updated'} production order ${order.id}`,
+        orderName: order.id,
+      })
+      return true
+    }
     const result = transitionProductionOrder({
       orders,
       orderId: order.id,
@@ -1044,9 +1606,26 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
     if (details?.activity) recordActivity(details.activity)
   }
 
-  function saveRecipe(productId, components) {
+  async function saveRecipe(productId, components) {
     const wasExisting = Object.hasOwn(recipes, productId)
     const productName = items.find((item) => item.id === productId)?.name ?? productId
+    if (normalizedMode) {
+      try {
+        await activeRepository.recipes.save({ productItemId: productId, components })
+        await reloadNormalizedData()
+      } catch (error) {
+        setNotice(`Could not save recipe: ${error.message}`)
+        return false
+      }
+      setNotice('Recipe saved. New order estimates and simulations use the updated material requirements.')
+      recordActivity({
+        category: 'recipes',
+        action: wasExisting ? 'recipe-edited' : 'recipe-created',
+        description: `${wasExisting ? 'Updated' : 'Created'} recipe for ${productName}`,
+        itemName: productName,
+      })
+      return true
+    }
     setRecipes((current) => ({ ...current, [productId]: components }))
     setNotice('Recipe saved. New order estimates and simulations use the updated material requirements.')
     recordActivity({
@@ -1057,9 +1636,26 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
     })
   }
 
-  function deleteRecipe(productId) {
+  async function deleteRecipe(productId) {
     if (!Object.hasOwn(recipes, productId)) return
     const productName = items.find((item) => item.id === productId)?.name ?? productId
+    if (normalizedMode) {
+      try {
+        await activeRepository.recipes.delete(productId)
+        await reloadNormalizedData()
+      } catch (error) {
+        setNotice(`Could not delete recipe: ${error.message}`)
+        return
+      }
+      setNotice(`Recipe for ${productName} deleted. Existing confirmed orders keep their saved material requirements.`)
+      recordActivity({
+        category: 'recipes',
+        action: 'recipe-deleted',
+        description: `Deleted recipe for ${productName}`,
+        itemName: productName,
+      })
+      return
+    }
     setRecipes((current) => {
       const next = { ...current }
       delete next[productId]
@@ -1083,7 +1679,12 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
         {storageMode === 'blocked' && <button type="button" onClick={replaceInvalidStorage}>Start fresh and replace invalid saved data</button>}
         {storageMode === 'blocked' && <button type="button" onClick={() => { setStorageMode('failed'); setCurrencyPersistenceEnabled(false) }}>Continue without saving</button>}
       </div>}
-      <AuthFlow onEnterWorkspace={enterWorkspace} onOrganizationReady={applyOrganizationSettings} cloudManaged={Boolean(cloudSession)} />
+      <AuthFlow
+        onEnterWorkspace={enterWorkspace}
+        onOrganizationReady={applyOrganizationSettings}
+        cloudManaged={Boolean(cloudSession)}
+        supabaseConfigError={supabaseConfigError}
+      />
     </>
   }
 
@@ -1111,6 +1712,7 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
           <button className="topbar-brand" type="button" onClick={() => setActivePage('Dashboard')} aria-label="Kosthagara home"><img src="/kosthagara-logo.png" alt="Kosthagara" /></button>
           <label className="search-box"><Icon name="search" size={18} /><input ref={searchInputRef} type="search" placeholder="Search products, orders..." value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search products and orders" /><kbd>{navigator.platform?.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd></label>
           <div className="topbar-actions">
+            {normalizedMode && <label className="business-switcher"><select aria-label="Selected business" value={cloudBusiness.id} onChange={(event) => onSelectCloudBusiness(event.target.value)} disabled={cloudActionLoading}>{cloudBusinesses.map((business) => <option key={business.id} value={business.id}>{business.name}</option>)}</select></label>}
             <button className="icon-button notification-button" type="button" aria-label={`${lowStockCount} low-stock alerts`} onClick={() => setActivePage('Inventory')}><Icon name="bell" /><span className="notification-dot" /></button>
             <div className="topbar-divider" />
             <div className="profile-wrap">
@@ -1121,26 +1723,46 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
         </header>
 
         {(storageMessage || currencyStorageNotice) && <div className="storage-notice" role="status"><span>{storageMessage || currencyStorageNotice}</span>{storageMode === 'blocked' && <><button type="button" onClick={replaceInvalidStorage}>Start fresh and replace invalid saved data</button><button type="button" onClick={() => { setStorageMode('failed'); setCurrencyPersistenceEnabled(false) }}>Continue without saving</button></>}</div>}
+        {cloudSelectionNotice && <div className="storage-notice" role="status">{cloudSelectionNotice}</div>}
+        {cloudActionError && <div className="storage-notice" role="alert">{cloudActionError}</div>}
+        {normalizedRefreshError && <div className="storage-notice" role="alert">A cloud change may have saved, but updated records could not be reloaded: {normalizedRefreshError}. Refresh the page before retrying.</div>}
         {cloudSaveError && <div className="storage-notice" role="alert"><span>Cloud save failed: {cloudSaveError}</span>{cloudSaveError.includes('changed in another session')
           ? <button type="button" onClick={() => { if (window.confirm('Reloading will discard unsaved changes in this tab. Export a backup first if you need to preserve them. Continue?')) window.location.reload() }}>Reload latest workspace</button>
           : <button type="button" onClick={() => setCloudSaveRetry((current) => current + 1)}>Retry save</button>}</div>}
+        {cloudBackfillReport?.status === 'partial' && <div className="storage-notice" role="alert">
+          <span>
+            Some legacy records could not be normalized ({cloudBackfillReport.failureCount} issue{cloudBackfillReport.failureCount === 1 ? '' : 's'}). Your original cloud workspace remains unchanged. Export a backup before addressing these records.
+            {cloudBackfillReport.failures.slice(0, 3).map((failure) => ` ${failure.entity}${failure.id ? ` ${failure.id}` : ''}: ${failure.message}`).join('')}
+          </span>
+        </div>}
+        {cloudBackfillWarning && <div className="storage-notice" role="alert">{cloudBackfillWarning}</div>}
         {notice && <div className="action-notice" role="status">{notice}<button type="button" onClick={() => setNotice('')} aria-label="Dismiss message">×</button></div>}
         {showDashboard && <DashboardPage items={items} search={search} onNavigate={setActivePage} salesOrders={salesOrders} purchaseOrders={purchaseOrders} transactions={transactions} businessCategory={businessCategory} organization={organization} cloudSession={cloudSession} />}
         {activePage === 'Activity History' && <Suspense fallback={<div className="page-content"><p>Loading activity history…</p></div>}><ActivityHistory records={workspaces[businessCategory].activityHistory} cloudSession={Boolean(cloudSession)} /></Suspense>}
         {activePage === 'Business Insights' && <Suspense fallback={<div className="page-content"><p>Loading business insights…</p></div>}><BusinessInsights items={items} salesOrders={salesOrders} purchaseOrders={purchaseOrders} onNavigate={setActivePage} /></Suspense>}
-        {activePage === 'Items' && <ItemsPage key={businessCategory} items={items} search={search} onSearchChange={setSearch} onAction={handleItemAction} onAdd={() => setModal({ type: 'add' })} businessCategory={businessCategory} />}
-        {activePage === 'Inventory' && <InventoryPage key={businessCategory} items={items} transactions={transactions} reservations={reservations} onMovement={recordMovement} businessCategory={businessCategory} />}
-        {activePage === 'Sales orders' && <SalesOrdersPage key={businessCategory} orders={salesOrders} items={items} currency={currency} onSave={saveSalesOrder} onDelete={deleteSalesOrder} />}
+        {activePage === 'Items' && <ItemsPage key={businessCategory} items={items} search={search} onSearchChange={setSearch} onAction={handleItemAction} onAdd={() => setModal({ type: 'add' })} businessCategory={businessCategory} cloudSession={Boolean(cloudSession)} />}
+        {activePage === 'Inventory' && <InventoryPage key={businessCategory} items={items} transactions={transactions} reservations={reservations} locations={locations} stockTransfers={stockTransfers} onMovement={recordMovement} onTransfer={transferStock} onSaveLocation={saveLocation} businessCategory={businessCategory} cloudSession={Boolean(cloudSession)} />}
+        {activePage === 'Sales orders' && <SalesOrdersPage key={businessCategory} orders={salesOrders} items={items} customers={customers} returns={salesReturns} currency={currency} onSave={saveSalesOrder} onDelete={deleteSalesOrder} onSaveCustomer={saveCustomer} onDeleteCustomer={deleteCustomer} onSaveReturn={saveSalesReturn} cloudSession={Boolean(cloudSession)} />}
         {activePage === 'Production orders' && <Suspense fallback={<div className="page-content"><p>Loading production orders…</p></div>}><OrdersPage key={businessCategory} orders={orders} items={items} recipes={recipes} reservations={reservations} onCreate={createOrder} onUpdate={updateOrder} onConfirm={confirmOrder} onCancel={(order) => changeOrderStatus(order, 'cancel')} onStart={(order) => changeOrderStatus(order, 'start')} onProduce={(order, actualUsage) => changeOrderStatus(order, 'produce', actualUsage)} onComplete={(order) => changeOrderStatus(order, 'complete')} businessCategory={businessCategory} /></Suspense>}
-        {activePage === 'Purchases' && <PurchasesPage key={businessCategory} suppliers={suppliers} orders={purchaseOrders} items={items} currency={currency} onSaveSupplier={saveSupplier} onDeleteSupplier={deleteSupplier} onSaveOrder={savePurchaseOrder} onDeleteOrder={deletePurchaseOrder} />}
-        {activePage === 'Reports' && <ReportsPage key={businessCategory} items={items} orders={salesOrders} purchaseOrders={purchaseOrders} transactions={transactions} expenses={expenses} onAddExpense={saveExpense} onDeleteExpense={deleteExpense} />}
+        {activePage === 'Purchases' && <PurchasesPage key={businessCategory} suppliers={suppliers} orders={purchaseOrders} items={items} currency={currency} onSaveSupplier={saveSupplier} onDeleteSupplier={deleteSupplier} onSaveOrder={savePurchaseOrder} onDeleteOrder={deletePurchaseOrder} cloudSession={Boolean(cloudSession)} />}
+        {activePage === 'Reports' && <ReportsPage key={businessCategory} items={items} orders={salesOrders} purchaseOrders={purchaseOrders} transactions={transactions} expenses={expenses} onAddExpense={saveExpense} onDeleteExpense={deleteExpense} cloudSession={Boolean(cloudSession)} />}
         {activePage === 'Recipes' && <Suspense fallback={<div className="page-content"><p>Loading recipes…</p></div>}><RecipesPage key={businessCategory} items={items} recipes={recipes} onSave={saveRecipe} onDelete={deleteRecipe} /></Suspense>}
         {activePage === 'What If? Simulator' && <SimulatorPage key={businessCategory} items={items} recipes={recipes} reservations={reservations} businessCategory={businessCategory} />}
         {activePage === 'Part-Time Business Planner' && <PlannerPage key={businessCategory} category={businessCategory} currency={currency} workspaces={workspaces} scenarios={plannerScenarios} onScenariosChange={updatePlannerScenarios} />}
         {activePage === 'Help center' && <HelpCenterPage onNavigate={setActivePage} />}
         {activePage === 'Business settings' && <BusinessSettings
           category={businessCategory}
-          onCategoryChange={changeBusinessCategory}
+          organization={organization}
+          cloudSession={Boolean(cloudSession)}
+          normalizedBackend={normalizedMode}
+          onBusinessTypeChange={changeBusinessType}
+          cloudBusiness={normalizedMode ? cloudBusiness : null}
+          cloudBusinesses={normalizedMode ? cloudBusinesses : []}
+          cloudActionLoading={cloudActionLoading}
+          onCreateCloudBusiness={onCreateCloudBusiness}
+          onUpdateCloudBusiness={onUpdateCloudBusiness}
+          onArchiveCloudBusiness={onArchiveCloudBusiness}
+          onSelectCloudBusiness={onSelectCloudBusiness}
           applicationData={{ ...applicationExtras, workspaces, businessCategory, organization, workspaceEntered: !entryFlowOpen }}
           currencySettings={{ countryCode, currency, locale }}
           onRestoreBackup={importBackup}
@@ -1154,13 +1776,15 @@ function AppContent({ cloudWorkspace, cloudSession, cloudClient, onCloudSignOut 
       {modal?.type === 'add' && <ItemFormModal items={items} businessCategory={businessCategory} onSave={saveItem} onClose={() => setModal(null)} />}
       {modal?.type === 'edit' && <ItemFormModal item={modal.item} items={items} businessCategory={businessCategory} onSave={saveItem} onClose={() => setModal(null)} />}
       {modal?.type === 'details' && <ItemDetailsModal item={modal.item} onClose={() => setModal(null)} onEdit={() => setModal({ type: 'edit', item: modal.item })} onMovement={(type) => setModal({ type: 'movement', movementType: type, item: modal.item })} />}
-      {modal?.type === 'movement' && <StockMovementModal type={modal.movementType} items={items} reservations={reservations} initialItemId={modal.item.id} onSave={(movement) => recordMovement(modal.movementType, movement)} onClose={() => setModal(null)} />}
+      {modal?.type === 'movement' && <StockMovementModal type={modal.movementType} items={items} reservations={reservations} locations={locations} initialItemId={modal.item.id} onSave={(movement) => recordMovement(modal.movementType, movement)} onClose={() => setModal(null)} />}
     </div>
   )
 }
 
 function App() {
-  return <CurrencyProvider>{supabase ? <CloudApp client={supabase} AppContent={AppContent} /> : <AppContent />}</CurrencyProvider>
+  return <CurrencyProvider>{supabase
+    ? <CloudApp client={supabase} AppContent={AppContent} />
+    : <AppContent />}</CurrencyProvider>
 }
 
 export default App

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { adjustStock, getPurchaseStatus, getStockDeltas } from './commerceData.js'
+import { adjustStock, getGstAmount, getGstSplit, getPurchaseStatus, getStockDeltas } from './commerceData.js'
 
 const items = [
   { id: 'flour', name: 'Flour', quantity: 8, unit: 'kg' },
@@ -46,4 +46,16 @@ test('purchase status follows cumulative receipts', () => {
   assert.equal(getPurchaseStatus([{ quantity: 5, receivedQuantity: 2 }], 'Ordered'), 'Partially Received')
   assert.equal(getPurchaseStatus([{ quantity: 5, receivedQuantity: 5 }], 'Ordered'), 'Received')
   assert.equal(getPurchaseStatus([{ quantity: 5, receivedQuantity: 5 }], 'Cancelled'), 'Cancelled')
+})
+
+test('GST amount calculation applies a percentage to an item line', () => {
+  assert.equal(getGstAmount(1000, 18), 180)
+  assert.equal(getGstAmount(500, 5), 25)
+  assert.equal(getGstAmount(500, undefined), 0)
+  assert.equal(getGstAmount(500, 120), 500)
+})
+
+test('GST split separates intra-state and inter-state tax', () => {
+  assert.deepEqual(getGstSplit(1000, 18, false), { cgst: 90, sgst: 90, igst: 0 })
+  assert.deepEqual(getGstSplit(1000, 18, true), { cgst: 0, sgst: 0, igst: 180 })
 })

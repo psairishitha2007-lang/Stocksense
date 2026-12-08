@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   confirmProductionOrder,
   savePurchaseOrderTransaction,
+  saveSalesReturnTransaction,
   saveSalesOrderTransaction,
   transitionProductionOrder,
 } from './businessTransactions.js'
@@ -60,6 +61,7 @@ function saveSale(workspace, nextOrder, reservations = {}) {
     items: workspace.items,
     transactions: workspace.transactions,
     orders: workspace.salesOrders,
+    returns: workspace.salesReturns,
     nextOrder,
     reservations,
     now: NOW,
@@ -146,6 +148,56 @@ test('sales completion, completed edits, cancellation, and repeated saves reconc
   applyTransactionResult(workspace, repeatedCancel, 'salesOrders')
   assert.equal(workspace.items.find((item) => item.id === cupcake.id).quantity, initialBalance)
   assert.equal(workspace.transactions.length, initialTransactionCount + 3)
+})
+
+test('sales returns restore partial quantities once and cannot exceed completed sales', () => {
+  const { workspace, cupcake } = createFixture()
+  const completed = saveSale(workspace, saleOrder({ status: 'Completed', lines: [{ itemId: cupcake.id, quantity: 3, unitPrice: 3 }] }))
+  applyTransactionResult(workspace, completed, 'salesOrders')
+  const stockAfterSale = cupcake.quantity - 3
+  const returned = saveSalesReturnTransaction({
+    items: workspace.items,
+    transactions: workspace.transactions,
+    orders: workspace.salesOrders,
+    returns: [],
+    nextReturn: { orderId: 'SO-1001', date: '2026-10-25', lines: [{ itemId: cupcake.id, quantity: 1 }] },
+    now: NOW,
+    idFactory: () => 'return-1',
+  })
+  assert.equal(returned.success, true)
+  assert.equal(returned.items.find((item) => item.id === cupcake.id).quantity, stockAfterSale + 1)
+  assert.equal(returned.transactions[0].type, 'Sales return')
+  workspace.salesReturns = returned.returns
+
+  const overReturn = saveSalesReturnTransaction({
+    items: returned.items,
+    transactions: returned.transactions,
+    orders: workspace.salesOrders,
+    returns: returned.returns,
+    nextReturn: { orderId: 'SO-1001', date: '2026-10-26', lines: [{ itemId: cupcake.id, quantity: 3 }] },
+    now: NOW,
+  })
+  assert.equal(overReturn.success, false)
+  assert.match(overReturn.error, /exceed the remaining quantity/)
+  const cancelledSale = saveSale(workspace, saleOrder({
+    status: 'Cancelled',
+    lines: [{ itemId: cupcake.id, quantity: 3, unitPrice: 3 }],
+  }))
+  assert.equal(cancelledSale.success, false)
+})
+
+test('sales returns reject orders that have not completed', () => {
+  const { workspace, cupcake } = createFixture()
+  const result = saveSalesReturnTransaction({
+    items: workspace.items,
+    transactions: workspace.transactions,
+    orders: [saleOrder()],
+    returns: [],
+    nextReturn: { orderId: 'SO-1001', date: '2026-10-25', lines: [{ itemId: cupcake.id, quantity: 1 }] },
+    now: NOW,
+  })
+  assert.equal(result.success, false)
+  assert.match(result.error, /not completed/)
 })
 
 test('invalid and insufficient sales changes leave every workspace collection untouched', () => {

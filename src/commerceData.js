@@ -1,6 +1,19 @@
 export const SALES_ORDER_STATUSES = ['Pending', 'Confirmed', 'Completed', 'Cancelled']
 export const PURCHASE_ORDER_STATUSES = ['Draft', 'Ordered', 'Partially Received', 'Received', 'Cancelled']
 
+export function getGstAmount(amount, gstRate) {
+  const subtotal = Number(amount)
+  const rate = Number(gstRate)
+  if (!Number.isFinite(subtotal) || subtotal < 0 || !Number.isFinite(rate) || rate < 0) return 0
+  return subtotal * Math.min(rate, 100) / 100
+}
+
+export function getGstSplit(amount, gstRate, interstate = false) {
+  const gst = getGstAmount(amount, gstRate)
+  if (interstate) return { cgst: 0, sgst: 0, igst: gst }
+  return { cgst: gst / 2, sgst: gst / 2, igst: 0 }
+}
+
 export function getSalesQuantities(lines = []) {
   return lines.reduce((totals, line) => {
     totals[line.itemId] = (totals[line.itemId] ?? 0) + Number(line.quantity)

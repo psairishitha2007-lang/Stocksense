@@ -12,7 +12,7 @@ alter table public.business_workspaces enable row level security;
 revoke all on public.business_workspaces from anon;
 grant select, insert, update on public.business_workspaces to authenticated;
 
-drop policy if exists "Owners can read their workspace" on public.business_workspaces;
+droppolicy if exists "Owners can read their workspace" on public.business_workspaces;
 create policy "Owners can read their workspace"
   on public.business_workspaces for select
   to authenticated

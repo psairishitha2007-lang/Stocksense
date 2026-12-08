@@ -68,6 +68,8 @@ function validateOrganization(organization) {
   if (!isRecord(organization)
     || typeof organization.organizationName !== 'string'
     || !organization.organizationName.trim()
+    || (organization.businessType !== undefined
+      && (typeof organization.businessType !== 'string' || !organization.businessType.trim()))
     || typeof organization.countryCode !== 'string'
     || !getCountry(organization.countryCode)
     || typeof organization.countryName !== 'string'
@@ -114,6 +116,20 @@ function validateWorkspace(workspace) {
       && order.lines.every((line) => isRecord(line)))
     && Array.isArray(workspace.suppliers)
     && workspace.suppliers.every(isRecord)
+    && (workspace.customers === undefined || (Array.isArray(workspace.customers) && workspace.customers.every(isRecord)))
+    && (workspace.salesReturns === undefined || (Array.isArray(workspace.salesReturns)
+      && workspace.salesReturns.every((entry) => isRecord(entry)
+        && typeof entry.id === 'string'
+        && typeof entry.orderId === 'string'
+        && isDateString(entry.date)
+        && Array.isArray(entry.lines)
+        && entry.lines.every((line) => isRecord(line)
+          && typeof line.itemId === 'string'
+          && Number.isFinite(line.quantity) && line.quantity > 0
+          && Number.isFinite(line.unitPrice) && line.unitPrice >= 0))))
+    && (workspace.locations === undefined || (Array.isArray(workspace.locations) && workspace.locations.every(isRecord)))
+    && (workspace.stockTransfers === undefined || (Array.isArray(workspace.stockTransfers) && workspace.stockTransfers.every(isRecord)))
+    && (workspace.gstSettings === undefined || isRecord(workspace.gstSettings))
     && Array.isArray(workspace.purchaseOrders)
     && workspace.purchaseOrders.every((order) => isRecord(order)
       && typeof order.id === 'string'
@@ -223,6 +239,24 @@ function validateBackupWorkspace(workspace) {
     && workspace.suppliers.every((supplier) => isRecord(supplier)
       && typeof supplier.id === 'string'
       && typeof supplier.name === 'string')
+    && (workspace.customers === undefined || (Array.isArray(workspace.customers)
+      && workspace.customers.every((customer) => isRecord(customer)
+        && typeof customer.id === 'string'
+        && typeof customer.name === 'string')))
+    && (workspace.salesReturns === undefined || (Array.isArray(workspace.salesReturns)
+      && workspace.salesReturns.every((entry) => isRecord(entry)
+        && typeof entry.id === 'string'
+        && typeof entry.orderId === 'string'
+        && isDateString(entry.date)
+        && Array.isArray(entry.lines)
+        && entry.lines.every((line) => isRecord(line)
+          && typeof line.itemId === 'string'
+          && Number.isFinite(line.quantity) && line.quantity > 0
+          && Number.isFinite(line.unitPrice) && line.unitPrice >= 0))))
+    && (workspace.locations === undefined || (Array.isArray(workspace.locations)
+      && workspace.locations.every((location) => isRecord(location)
+        && typeof location.id === 'string'
+        && typeof location.name === 'string')))
     && Array.isArray(workspace.purchaseOrders)
     && workspace.purchaseOrders.every((order) => isRecord(order)
       && typeof order.id === 'string'
@@ -281,7 +315,7 @@ export function createApplicationBackup(applicationData, currencySettings, expor
     format: BACKUP_FORMAT,
     backupVersion: BACKUP_VERSION,
     exportedAt,
-    description: 'Kosthagara browser-local data: all category workspaces, inventory, stock movements, production and sales orders, suppliers, purchase orders, recipes, expenses, planner scenarios, activity history, organisation profile, and currency settings. Passwords, authentication secrets, tokens, credentials, and OTP values are excluded.',
+    description: 'Kosthagara browser-local data: all category workspaces, inventory, stock movements, production and sales orders and returns, suppliers, customers, purchase orders, recipes, expenses, planner scenarios, activity history, organisation profile, and currency settings. Passwords, authentication secrets, tokens, credentials, and OTP values are excluded.',
     data: {
       application: removeSensitiveFields({ version: STORAGE_VERSION, ...applicationData }),
       currencySettings: { ...currencySettings },
@@ -362,9 +396,10 @@ export function loadApplicationData(defaultWorkspaces) {
     if (!stored) {
       return {
         workspaces: defaultWorkspaces,
-        businessCategory: 'home-foods',
+        businessCategory: 'all-businesses',
         organization: null,
         workspaceEntered: false,
+        workspaceIsFresh: true,
         applicationExtras: {},
         storageMode: 'ready',
         storageMessage: '',
@@ -377,9 +412,10 @@ export function loadApplicationData(defaultWorkspaces) {
     const invalidSnapshot = error.message.includes('workspace is incomplete or invalid')
     return {
       workspaces: defaultWorkspaces,
-      businessCategory: 'home-foods',
+      businessCategory: 'all-businesses',
       organization: null,
       workspaceEntered: false,
+      workspaceIsFresh: false,
       applicationExtras: {},
       storageMode: 'blocked',
       storageMessage: invalidSnapshot
@@ -407,13 +443,21 @@ export function loadApplicationDataSnapshot(parsed, defaultWorkspaces) {
     ...parsed.workspaces[id],
     expenses: parsed.workspaces[id].expenses ?? [],
     plannerScenarios: parsed.workspaces[id].plannerScenarios ?? [],
+    customers: parsed.workspaces[id].customers ?? [],
+    salesReturns: parsed.workspaces[id].salesReturns ?? [],
+    locations: parsed.workspaces[id].locations ?? [{ id: 'location-main', name: 'Main store', address: '', isDefault: true }],
+    stockTransfers: parsed.workspaces[id].stockTransfers ?? [],
+    gstSettings: parsed.workspaces[id].gstSettings ?? { companyGstin: '', placeOfSupply: '', taxType: 'Auto' },
     activityHistory: normalizeActivityHistory(parsed.workspaces[id].activityHistory),
   }]))
   return {
     workspaces,
-    businessCategory: parsed.businessCategory,
+    businessCategory: parsed.organization?.businessType
+      ? 'all-businesses'
+      : parsed.businessCategory,
     organization: parsed.organization,
     workspaceEntered: parsed.workspaceEntered,
+    workspaceIsFresh: false,
     applicationExtras: Object.fromEntries(Object.entries(parsed).filter(([key]) =>
       !['version', 'workspaces', 'businessCategory', 'organization', 'workspaceEntered'].includes(key))),
     storageMode: 'ready',

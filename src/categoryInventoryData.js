@@ -65,14 +65,7 @@ const SUPERMARKET = [
   makeItem('market-bundle', 'Fresh vegetable bundle', 'MKT-FIN-001', 'Vegetables', 'Finished Product', 3, 'packs', 1.15, 4, 2.5, '🥕', 'craft'),
 ]
 
-const ALL_BUSINESSES = [
-  makeItem('mix-clay', 'Modelling clay tub', 'MIX-RAW-001', 'Creative materials', 'Raw Material', 2.4, 'kg', 5, 0.5, null, '🟤', 'craft', 'Maker Supply'),
-  makeItem('mix-notebook', 'Pocket notebook', 'MIX-RES-001', 'Stationery', 'Resale Product', 20, 'pieces', 1.25, 8, 3, '📓', 'wheat', 'Maker Supply'),
-  makeItem('mix-candle', 'Hand-poured candle', 'MIX-FIN-001', 'Home goods', 'Finished Product', 7, 'pieces', 4.5, 3, 12, '🕯️', 'honey'),
-  makeItem('mix-box', 'Shipping carton', 'MIX-SUP-001', 'Packaging', 'Packaging & Supplies', 15, 'pieces', 0.7, 8, null, '📦', 'egg', 'Parcel Works'),
-  makeItem('mix-paint', 'Primary colour paint set', 'MIX-RES-002', 'Creative materials', 'Resale Product', 4, 'sets', 6.5, 3, 14, '🎨', 'arts', 'Maker Supply'),
-  makeItem('mix-mug', 'Ceramic maker mug', 'MIX-RES-003', 'Home goods', 'Resale Product', 9, 'pieces', 5, 4, 13, '☕', 'chocolate', 'Parcel Works'),
-]
+const ALL_BUSINESSES = []
 
 export const CATEGORY_INVENTORIES = {
   'home-foods': HOME_FOODS,
@@ -100,6 +93,11 @@ export function createDemoWorkspaces() {
       recipes,
       orders: createDemoOrders(items, recipes),
       salesOrders: [],
+      salesReturns: [],
+      customers: [],
+      locations: [{ id: 'location-main', name: 'Main store', address: '', isDefault: true }],
+      stockTransfers: [],
+      gstSettings: { companyGstin: '', placeOfSupply: '', taxType: 'Auto' },
       suppliers: supplierNames.map((name, index) => ({
         id: `supplier-demo-${index + 1}`,
         name,
@@ -112,4 +110,24 @@ export function createDemoWorkspaces() {
       plannerScenarios: [],
     }]
   }))
+}
+
+export function createEmptyWorkspaces() {
+  return Object.fromEntries(BUSINESS_CATEGORIES.map(({ id }) => [id, {
+    items: [],
+    transactions: [],
+    recipes: {},
+    orders: [],
+    salesOrders: [],
+    salesReturns: [],
+    customers: [],
+    locations: [],
+    stockTransfers: [],
+    gstSettings: {},
+    suppliers: [],
+    purchaseOrders: [],
+    expenses: [],
+    plannerScenarios: [],
+    activityHistory: [],
+  }]))
 }

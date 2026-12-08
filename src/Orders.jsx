@@ -32,6 +32,7 @@ function OrderForm({ order, items, recipes, reservations, onSave, onClose }) {
   const [notes, setNotes] = useState(order?.notes ?? '')
   const [lines, setLines] = useState(order?.lines?.length ? order.lines : [{ productId: '', quantity: '1' }])
   const [error, setError] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
   const finishedProducts = items.filter((item) => item.type === 'Finished Product')
   const requirements = calculateOrderRequirements(lines.map((line) => ({ ...line, quantity: Number(line.quantity) || 0 })), recipes, items)
   const hasMissingRecipe = lines.some((line) => line.productId && !(recipes[line.productId]?.length))
@@ -43,7 +44,7 @@ function OrderForm({ order, items, recipes, reservations, onSave, onClose }) {
     setError('')
   }
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault()
     if (!customer.trim() || !orderDate || !deliveryDate || !lines.length) {
       setError('Customer, order date, delivery date, and at least one product are required.')
@@ -57,14 +58,22 @@ function OrderForm({ order, items, recipes, reservations, onSave, onClose }) {
       setError('Select a finished product and enter a quantity greater than zero for every line.')
       return
     }
-    onSave({
+    setIsSaving(true)
+    try {
+      const saved = await onSave({
       ...(order ?? {}),
       customer: customer.trim(),
       orderDate,
       deliveryDate,
       notes: notes.trim(),
       lines: lines.map((line) => ({ productId: line.productId, quantity: Number(line.quantity) })),
-    })
+      })
+      if (saved === false) setError('The order could not be saved.')
+    } catch (saveError) {
+      setError(saveError.message)
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -100,7 +109,7 @@ function OrderForm({ order, items, recipes, reservations, onSave, onClose }) {
           {!hasMissingRecipe && requirements.length > 0 && shortages.length === 0 && <p className="recipe-success">Current stock covers this estimate. Confirmation will reserve the listed ingredients.</p>}
         </div>
         {error && <p className="form-error-message" role="alert">{error}</p>}
-        <div className="form-actions"><button className="secondary-button" type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit">{order ? 'Save proposal' : 'Save proposed order'}</button></div>
+        <div className="form-actions"><button className="secondary-button" type="button" onClick={onClose} disabled={isSaving}>Cancel</button><button className="primary-button" type="submit" disabled={isSaving}>{isSaving ? 'Saving…' : order ? 'Save proposal' : 'Save proposed order'}</button></div>
       </form>
     </Overlay>
   )
@@ -194,8 +203,9 @@ function ProductionForm({ order, items, onSave, onClose }) {
     quantity: String(requirement.quantity),
   })))
   const [error, setError] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault()
     if (!actualUsage.length) {
       setError('This order has no saved material requirements. Add recipes before production.')
@@ -205,7 +215,15 @@ function ProductionForm({ order, items, onSave, onClose }) {
       setError('Enter a valid actual quantity of zero or more for every raw material.')
       return
     }
-    onSave(actualUsage.map((usage) => ({ materialId: usage.materialId, quantity: Number(usage.quantity) })))
+    setIsSaving(true)
+    try {
+      const saved = await onSave(actualUsage.map((usage) => ({ materialId: usage.materialId, quantity: Number(usage.quantity) })))
+      if (saved === false) setError('Production could not be recorded.')
+    } catch (saveError) {
+      setError(saveError.message)
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -224,7 +242,7 @@ function ProductionForm({ order, items, onSave, onClose }) {
         </div>
         {error && <p className="form-error-message" role="alert">{error}</p>}
         <div className="form-demo-note">Recording production deducts these actual quantities once, releases any unused reservation, and adds the ordered finished goods.</div>
-        <div className="form-actions"><button className="secondary-button" type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit">Record actual usage</button></div>
+        <div className="form-actions"><button className="secondary-button" type="button" onClick={onClose} disabled={isSaving}>Cancel</button><button className="primary-button" type="submit" disabled={isSaving}>{isSaving ? 'Recording…' : 'Record actual usage'}</button></div>
       </form>
     </Overlay>
   )
@@ -249,14 +267,20 @@ export function OrdersPage({ orders, items, recipes, reservations, onCreate, onU
     setDialog({ type: 'details', order })
   }
 
-  function orderAction(action, order) {
-    setDialog(null)
-    if (action === 'edit') setDialog({ type: 'edit', order })
-    if (action === 'confirm') onConfirm(order)
-    if (action === 'cancel') onCancel(order)
-    if (action === 'start') onStart(order)
-    if (action === 'produce') onProduce(order)
-    if (action === 'complete') onComplete(order)
+  async function orderAction(action, order) {
+    if (action === 'edit') {
+      setDialog({ type: 'edit', order })
+      return
+    }
+    const actions = {
+      confirm: onConfirm,
+      cancel: onCancel,
+      start: onStart,
+      produce: onProduce,
+      complete: onComplete,
+    }
+    const saved = await actions[action]?.(order)
+    if (saved !== false) setDialog(null)
   }
 
   return (
@@ -303,10 +327,10 @@ export function OrdersPage({ orders, items, recipes, reservations, onCreate, onU
         <div className="table-footer">Showing <strong>{filtered.length}</strong> of {orders.length} orders <span>Production and order workflow</span></div>
       </article>
 
-      {dialog?.type === 'create' && <OrderForm items={items} recipes={recipes} reservations={reservations} onClose={() => setDialog(null)} onSave={(data) => { onCreate(data); setDialog(null) }} />}
-      {dialog?.type === 'edit' && <OrderForm order={dialog.order} items={items} recipes={recipes} reservations={reservations} onClose={() => setDialog(null)} onSave={(data) => { onUpdate(dialog.order, data); setDialog(null) }} />}
+      {dialog?.type === 'create' && <OrderForm items={items} recipes={recipes} reservations={reservations} onClose={() => setDialog(null)} onSave={async (data) => { const saved = await onCreate(data); if (saved !== false) setDialog(null); return saved }} />}
+      {dialog?.type === 'edit' && <OrderForm order={dialog.order} items={items} recipes={recipes} reservations={reservations} onClose={() => setDialog(null)} onSave={async (data) => { const saved = await onUpdate(dialog.order, data); if (saved !== false) setDialog(null); return saved }} />}
       {dialog?.type === 'details' && <OrderDetails order={orders.find((order) => order.id === dialog.order.id) ?? dialog.order} items={items} recipes={recipes} reservations={reservations} onClose={() => setDialog(null)} onEdit={() => orderAction('edit', dialog.order)} onConfirm={() => orderAction('confirm', dialog.order)} onStart={() => orderAction('start', dialog.order)} onProduce={() => setDialog({ type: 'production', order: dialog.order })} onComplete={() => orderAction('complete', dialog.order)} onCancel={() => orderAction('cancel', dialog.order)} />}
-      {dialog?.type === 'production' && <ProductionForm order={dialog.order} items={items} onClose={() => setDialog(null)} onSave={(actualUsage) => { onProduce(dialog.order, actualUsage); setDialog(null) }} />}
+      {dialog?.type === 'production' && <ProductionForm order={dialog.order} items={items} onClose={() => setDialog(null)} onSave={async (actualUsage) => { const saved = await onProduce(dialog.order, actualUsage); if (saved !== false) setDialog(null); return saved }} />}
     </section>
   )
 }
@@ -317,6 +341,7 @@ function RecipeEditor({ product, items, initialRecipe, onSave, onClose }) {
     ? initialRecipe.map((component) => ({ ...component, quantity: String(component.quantity) }))
     : [])
   const [error, setError] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
 
   function patchComponent(index, key, value) {
     setComponents((current) => current.map((component, componentIndex) => componentIndex === index ? { ...component, [key]: value } : component))
@@ -334,7 +359,7 @@ function RecipeEditor({ product, items, initialRecipe, onSave, onClose }) {
     setError('')
   }
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault()
     if (!components.length) {
       setError('Add at least one material or packaging component.')
@@ -356,7 +381,15 @@ function RecipeEditor({ product, items, initialRecipe, onSave, onClose }) {
         return
       }
     }
-    onSave(components.map((component) => ({ ...component, quantity: Number(component.quantity) })))
+    setIsSaving(true)
+    try {
+      const saved = await onSave(components.map((component) => ({ ...component, quantity: Number(component.quantity) })))
+      if (saved === false) setError('The recipe could not be saved.')
+    } catch (saveError) {
+      setError(saveError.message)
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -384,7 +417,7 @@ function RecipeEditor({ product, items, initialRecipe, onSave, onClose }) {
         <button type="button" className="secondary-button add-component-button" onClick={addComponent}>＋ Add material / supply</button>
         {error && <p className="form-error-message" role="alert">{error}</p>}
         <div className="form-demo-note">Recipe edits affect new order estimates and What If? simulations. Confirmed orders keep their saved material requirements.</div>
-        <div className="form-actions"><button className="secondary-button" type="button" onClick={onClose}>Cancel</button><button className="primary-button" type="submit">Save recipe</button></div>
+        <div className="form-actions"><button className="secondary-button" type="button" onClick={onClose} disabled={isSaving}>Cancel</button><button className="primary-button" type="submit" disabled={isSaving}>{isSaving ? 'Saving…' : 'Save recipe'}</button></div>
       </form>
     </Overlay>
   )
@@ -415,7 +448,7 @@ export function RecipesPage({ items, recipes, onSave, onDelete }) {
         })}
         {!products.length && <article className="panel empty-recipe-card">Add a finished product on the Items page to define a recipe.</article>}
       </div>
-      {editing && <RecipeEditor product={editing} items={items} initialRecipe={recipes[editing.id]} onClose={() => setEditing(null)} onSave={(components) => { onSave(editing.id, components); setEditing(null) }} />}
+      {editing && <RecipeEditor product={editing} items={items} initialRecipe={recipes[editing.id]} onClose={() => setEditing(null)} onSave={async (components) => { const saved = await onSave(editing.id, components); if (saved !== false) setEditing(null); return saved }} />}
     </section>
   )
 }
