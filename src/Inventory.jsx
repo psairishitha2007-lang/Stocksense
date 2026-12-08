@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ITEM_TYPES, STOCK_OUT_REASONS, UNITS, UNIT_OPTIONS_BY_CATEGORY } from './inventoryData.js'
+import { ITEM_TYPES, shouldShowItemThumbnail, STOCK_OUT_REASONS, UNITS, UNIT_OPTIONS_BY_CATEGORY } from './inventoryData.js'
 import { calculateOrderRequirements, getRecipeUnitIssues, getRequirementShortages } from './orderData.js'
 import { useCurrency } from './currencyContext.js'
 import { CategoryIllustration } from './CategoryBranding.jsx'
@@ -146,7 +146,7 @@ function ItemForm({ item, items, businessCategory, onSave, onClose }) {
         ...(businessCategory === 'supermarket' ? { expiryDate: values.expiryDate } : {}),
         ...(showFlexibleDetails ? { details: values.details.trim() } : {}),
       },
-      initials: item?.initials ?? (values.type === 'Raw Material' ? '📦' : '🧁'),
+      initials: item?.initials ?? '',
         tone: item?.tone ?? 'wheat',
       })
       if (saved === false) setErrors((current) => ({ ...current, submit: 'The item could not be saved.' }))
@@ -180,7 +180,7 @@ function ItemForm({ item, items, businessCategory, onSave, onClose }) {
             <input name="sku" value={values.sku} onChange={change} placeholder={businessCategory === 'supermarket' ? 'e.g. SNK-007' : 'Generated if left blank'} />
           </Field>
           <Field label="Category *" error={errors.category}>
-            <input name="category" value={values.category} onChange={change} placeholder="e.g. Baking essentials" />
+            <input name="category" value={values.category} onChange={change} placeholder="e.g. Materials or finished goods" />
           </Field>
           <Field label="Type *" error={errors.type}>
             <select name="type" value={values.type} onChange={change}>
@@ -387,7 +387,7 @@ function ItemDetails({ item, onClose, onEdit, onMovement }) {
     <Modal title="Item details" description={`Inventory record for ${item.sku}.`} onClose={onClose}>
       <div className="item-details">
         <div className="details-title">
-          <span className={`item-thumb ${item.tone}`}>{item.initials}</span>
+          {shouldShowItemThumbnail(item) && <span className={`item-thumb ${item.tone}`}>{item.initials}</span>}
           <div><h3>{item.name}</h3><span>{item.category} · {item.type}</span></div>
         </div>
         <div className="details-grid">
@@ -442,7 +442,7 @@ function ItemTable({ items, onAction }) {
         <tbody>
           {items.map((item) => (
             <tr key={item.id}>
-              <td><div className="item-cell"><span className={`item-thumb ${item.tone}`}>{item.initials}</span><span><strong>{item.name}</strong><small>{item.dataSource === 'demo' ? 'Starting example' : 'User-entered'}{item.supplier ? ` · ${item.supplier}` : ''}</small></span></div></td>
+              <td><div className="item-cell">{shouldShowItemThumbnail(item) && <span className={`item-thumb ${item.tone}`}>{item.initials}</span>}<span><strong>{item.name}</strong><small>{item.dataSource === 'demo' ? 'Starting example' : 'User-entered'}{item.supplier ? ` · ${item.supplier}` : ''}</small></span></div></td>
               <td><span className="sku-value">{item.sku}</span></td>
               <td><ItemCode value={item.sku} mode="barcode" /></td>
               <td><span className="sku-value">{item.hsnSacCode || '—'}</span></td>
@@ -472,7 +472,7 @@ function ItemTable({ items, onAction }) {
   )
 }
 
-export function ItemsPage({ items, search, onSearchChange, onAction, onAdd, businessCategory, cloudSession = false }) {
+export function ItemsPage({ items, search, onSearchChange, onAction, onAdd, cloudSession = false }) {
   const [typeFilter, setTypeFilter] = useState('All types')
   const [categoryFilter, setCategoryFilter] = useState('All categories')
   const [stockFilter, setStockFilter] = useState('All stock')
@@ -520,7 +520,7 @@ export function ItemsPage({ items, search, onSearchChange, onAction, onAdd, busi
           </div>
         </div>
         <ItemTable items={filteredItems} onAction={onAction} />
-        {!items.length && <div className="business-empty-state"><CategoryIllustration category={businessCategory} /><strong>Your inventory is ready to begin</strong><span>Add your first product to start tracking stock.</span></div>}
+        {!items.length && <div className="business-empty-state"><strong>Your inventory is ready to begin</strong><span>Add your first product to start tracking stock.</span></div>}
         <div className="table-footer">Showing <strong>{filteredItems.length}</strong> of {items.length} items <span>{cloudSession ? 'Records for the selected business' : 'Starting examples and user-entered records'}</span></div>
       </article>
     </section>

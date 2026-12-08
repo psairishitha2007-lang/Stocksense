@@ -21,8 +21,8 @@ const makeItem = (id, name, sku, category, type, quantity, unit, costPerUnit, re
 
 const HOME_FOODS = [
   ...DEMO_ITEMS,
-  makeItem('food-cookie', 'Chocolate chip cookie', 'FIN-004', 'Cookies', 'Finished Product', 18, 'pieces', 0.65, 8, 1.75, '🍪', 'honey'),
-  makeItem('food-box', 'Kraft bakery box', 'SUP-001', 'Packaging', 'Packaging & Supplies', 14, 'pieces', 0.28, 20, null, '📦', 'wheat', 'Pack & Parcel'),
+  makeItem('food-cookie', 'Chocolate chip cookie', 'FIN-004', 'Cookies', 'Finished Product', 18, 'pieces', 0.65, 8, 1.75, '', 'honey'),
+  makeItem('food-box', 'Kraft bakery box', 'SUP-001', 'Packaging', 'Packaging & Supplies', 14, 'pieces', 0.28, 20, null, '', 'wheat', 'Pack & Parcel'),
 ]
 
 const PENCIL_ARTS = [

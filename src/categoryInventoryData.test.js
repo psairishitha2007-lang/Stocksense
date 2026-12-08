@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createDemoWorkspaces, createEmptyWorkspaces, getCategoryDemoItems } from './categoryInventoryData.js'
+import { shouldShowItemThumbnail } from './inventoryData.js'
 
 test('Create Business starts empty instead of mixing unrelated sample products', () => {
   const workspace = createDemoWorkspaces()['all-businesses']
@@ -15,6 +16,14 @@ test('Create Business starts empty instead of mixing unrelated sample products',
 
 test('preset business categories keep their example inventory', () => {
   assert.ok(getCategoryDemoItems('home-foods').length > 0)
+})
+
+test('example inventory thumbnails are hidden while user-record thumbnails are preserved', () => {
+  const demoItems = Object.values(createDemoWorkspaces()).flatMap(({ items }) => items)
+  assert.ok(demoItems.every((item) => !shouldShowItemThumbnail(item)))
+  assert.ok(getCategoryDemoItems('home-foods').every((item) => !item.initials))
+  assert.equal(shouldShowItemThumbnail({ dataSource: 'user', initials: 'USER' }), true)
+  assert.equal(shouldShowItemThumbnail({ initials: '' }), false)
 })
 
 test('new cloud businesses initialize every module with zero records', () => {
